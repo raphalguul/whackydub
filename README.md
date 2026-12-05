@@ -20,11 +20,14 @@ The installer is not code-signed, so Windows SmartScreen may warn on first run.
 
 It is recommended to launch WhackyDub via [WhackyHub](https://github.com/raphalguul/whacky-hub). You will require a Cloudflare account and domain to do so. Alternatively, you can launch the executable directly and forward `localhost:3000` to any domain that your players can access.
 
-If you're launching from Code (e.g. if you're not on Windows), you can either use [WhackyHub](https://github.com/raphalguul/whacky-hub) or run:
+If you're launching from source (e.g. if you're not on Windows), you can either use [WhackyHub](https://github.com/raphalguul/whacky-hub) or run:
 
 ```
 npm run electron:dev
 ```
+
+To run from source you will need **Node.js 22 or newer with npm** (the release build uses Node 24)
+The installer target and the automatic binary downloads are **Windows only**. The server itself is cross-platform, so on macOS/Linux you can still launch from code as long as you bring your own ffmpeg (and your own whisper.cpp build if you want transcription).
 
 ## First Time Setup
 
