@@ -1501,7 +1501,7 @@ function saveSettings() {
     waitForAudienceVotes: s.waitForAudienceVotes,
     audienceSfxEnabled: s.audienceSfxEnabled,
     avoidClipRepetition: s.avoidClipRepetition,
-    applyPlaybackVolume: document.getElementById('set-apply-playback-volume')?.checked || false,
+    // applyPlaybackVolume setting removed (single volume slider; boost still applied via export)
     playMusicEnabled: document.getElementById('set-play-music')?.checked !== false,
     dubMusicEnabled: document.getElementById('set-dub-music')?.checked !== false,
     musicVolume: readMusicVolume('set-music-volume'),
@@ -1536,7 +1536,7 @@ function loadSettings() {
     if (data.waitForAudienceVotes !== undefined) document.getElementById('set-wait-audience-votes').checked = !!data.waitForAudienceVotes;
     if (data.audienceSfxEnabled !== undefined) document.getElementById('set-audience-sfx').checked = !!data.audienceSfxEnabled;
     if (data.avoidClipRepetition !== undefined) document.getElementById('set-avoid-clip-repetition').checked = !!data.avoidClipRepetition;
-    if (data.applyPlaybackVolume !== undefined) document.getElementById('set-apply-playback-volume').checked = !!data.applyPlaybackVolume;
+    // legacy: applyPlaybackVolume no longer used
     if (isLegacySettings) {
       // Migration: normalize defaults ON, but a stale pre-v2 saved `false` was silently
       // skipping normalization. Force it on once; later deliberate toggles are respected.
@@ -2478,7 +2478,7 @@ document.getElementById('set-compress-enabled')?.addEventListener('change', emit
 document.getElementById('set-compress-preset')?.addEventListener('change', emitSettings);
 document.getElementById('set-compress-retry-preset')?.addEventListener('change', emitSettings);
 document.getElementById('set-compress-concurrent')?.addEventListener('change', emitSettings);
-    document.getElementById('set-apply-playback-volume')?.addEventListener('change', saveSettings);
+
     document.getElementById('set-play-music')?.addEventListener('change', (e) => {
       playMusicEnabled = e.target.checked;
       if (!playMusicEnabled) {
@@ -2562,7 +2562,7 @@ document.getElementById('restore-defaults-btn')?.addEventListener('click', () =>
     'set-transcribe': { checked: true },
     'set-transcribe-model': { value: 'large' },
     'set-transcribe-cuda': { checked: false },
-    'set-apply-playback-volume': { checked: true },
+
     'set-play-music': { checked: true },
     'set-dub-music': { checked: true },
     'set-music-volume': { value: 1 },
@@ -3435,8 +3435,7 @@ function preloadRecordingBuffers() {
   if (!audioCtx) {
     try {
       const graph = PlaybackEngine.ensureAudioGraph(video, {
-        clipVolumeId: 'playback-volume',
-        recordingVolumeId: 'recording-volume',
+        volumeId: 'playback-volume',
         boostId: 'game-boost',
       });
       audioCtx = graph.audioCtx;
@@ -3463,9 +3462,10 @@ function startHostPlayback() {
 
 function playNextClip() {
   if (playbackIndex >= 0 && playbackQueue[playbackIndex]) {
+    const volume = parseFloat(document.getElementById('playback-volume')?.value || 1);
     playbackQueue[playbackIndex]._savedVolumes = {
-      playbackVolume: parseFloat(document.getElementById('playback-volume')?.value || 1),
-      recordingVolume: parseFloat(document.getElementById('recording-volume')?.value || 1),
+      playbackVolume: volume,
+      recordingVolume: volume,
       gameBoost: document.getElementById('game-boost')?.checked || false,
     };
   }
@@ -3511,8 +3511,7 @@ function playNextClip() {
 
   // Set up audio graph ONCE and reuse across clips.
   const graph = PlaybackEngine.ensureAudioGraph(video, {
-    clipVolumeId: 'playback-volume',
-    recordingVolumeId: 'recording-volume',
+    volumeId: 'playback-volume',
     boostId: 'game-boost',
   });
   audioCtx = graph.audioCtx;
@@ -3602,8 +3601,7 @@ function monitorPlaybackPosition(video) {
 
   function startRecording(buffer, dub) {
     const { audioCtx: ctx, recordingGain: recGain } = PlaybackEngine.ensureAudioGraph(video, {
-      clipVolumeId: 'playback-volume',
-      recordingVolumeId: 'recording-volume',
+      volumeId: 'playback-volume',
       boostId: 'game-boost',
     });
     audioCtx = ctx;
@@ -3715,9 +3713,10 @@ function monitorPlaybackPosition(video) {
 
 function endHostPlayback() {
   if (playbackIndex >= 0 && playbackQueue[playbackIndex]) {
+    const volume = parseFloat(document.getElementById('playback-volume')?.value || 1);
     playbackQueue[playbackIndex]._savedVolumes = {
-      playbackVolume: parseFloat(document.getElementById('playback-volume')?.value || 1),
-      recordingVolume: parseFloat(document.getElementById('recording-volume')?.value || 1),
+      playbackVolume: volume,
+      recordingVolume: volume,
       gameBoost: document.getElementById('game-boost')?.checked || false,
     };
   }
@@ -3860,15 +3859,9 @@ document.getElementById('playback-volume').addEventListener('input', (e) => {
   if (hostSlider) hostSlider.value = e.target.value;
   const video = document.getElementById('playback-video');
   if (video) {
-    PlaybackEngine.setClipVolume(video, parseFloat(e.target.value));
+    PlaybackEngine.setVolume(video, parseFloat(e.target.value));
     scheduleHostTransitions();
   }
-});
-
-document.getElementById('recording-volume').addEventListener('input', (e) => {
-  const vol = parseFloat(e.target.value);
-  const video = document.getElementById('playback-video');
-  if (video) PlaybackEngine.setRecordingVolume(video, vol);
 });
 
 document.getElementById('game-boost').addEventListener('change', (e) => {
@@ -4733,8 +4726,7 @@ function esc(t) {
 function setupHostAudioContext() {
   try {
     PlaybackEngine.ensureAudioGraph(hostVideo, {
-      clipVolumeId: 'host-playback-volume',
-      recordingVolumeId: 'host-recording-volume',
+      volumeId: 'host-playback-volume',
       boostId: 'host-game-boost',
     });
     return true;
@@ -4826,7 +4818,6 @@ function initHostPlaybackControls() {
   const replayBtn = document.getElementById('host-playback-replay-btn');
   const progressInput = document.getElementById('host-playback-progress');
   const volumeInput = document.getElementById('host-playback-volume');
-  const recordingVolumeInput = document.getElementById('host-recording-volume');
   const boostCheckbox = document.getElementById('host-game-boost');
   const startDubBtn = document.getElementById('host-start-dub-btn');
 
@@ -4885,13 +4876,9 @@ function initHostPlaybackControls() {
     const playbackSlider = document.getElementById('playback-volume');
     if (playbackSlider) playbackSlider.value = volumeInput.value;
     if (hostVideo) {
-      PlaybackEngine.setClipVolume(hostVideo, parseFloat(volumeInput.value));
+      PlaybackEngine.setVolume(hostVideo, parseFloat(volumeInput.value));
       scheduleHostPlaybackTransitions();
     }
-  });
-
-  recordingVolumeInput?.addEventListener('input', () => {
-    // No recording in host playback, but keeping for UI consistency
   });
 
   boostCheckbox?.addEventListener('change', () => {
@@ -4941,13 +4928,11 @@ function exportSubmission(item, exportBtn) {
     playerName: item.playerName,
   };
 
-  const applyVol = document.getElementById('set-apply-playback-volume')?.checked;
-  if (applyVol) {
-    const v = item._savedVolumes || {};
-    body.playbackVolume = v.playbackVolume ?? parseFloat(document.getElementById('playback-volume')?.value || 1);
-    body.recordingVolume = v.recordingVolume ?? parseFloat(document.getElementById('recording-volume')?.value || 1);
-    body.applyGameBoost = v.gameBoost ?? document.getElementById('game-boost')?.checked ?? false;
-  }
+  const v = item._savedVolumes || {};
+  const volume = v.playbackVolume ?? parseFloat(document.getElementById('playback-volume')?.value || 1);
+  body.playbackVolume = volume;
+  body.recordingVolume = volume;
+  body.applyGameBoost = v.gameBoost ?? document.getElementById('game-boost')?.checked ?? false;
 
   fetch('/api/export-submission', {
     method: 'POST',

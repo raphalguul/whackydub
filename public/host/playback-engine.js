@@ -14,7 +14,8 @@ const PlaybackEngine = (() => {
     return d.innerHTML;
   }
 
-  function ensureAudioGraph(videoEl, { clipVolumeId, recordingVolumeId, boostId } = {}) {
+  function ensureAudioGraph(videoEl, { volumeId, clipVolumeId, recordingVolumeId, boostId } = {}) {
+    const resolvedVolumeId = volumeId || clipVolumeId || recordingVolumeId;
     if (!sharedCtx) {
       sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
       sharedGlobalGain = sharedCtx.createGain();
@@ -26,34 +27,41 @@ const PlaybackEngine = (() => {
 
     let graph = graphs.get(videoEl);
     if (!graph) {
+      const initialVolume = resolvedVolumeId ? parseFloat(document.getElementById(resolvedVolumeId)?.value || 1) : 1;
       const clipGain = sharedCtx.createGain();
-      clipGain.gain.value = clipVolumeId ? parseFloat(document.getElementById(clipVolumeId)?.value || 1) : 1;
+      clipGain.gain.value = initialVolume;
       clipGain.connect(sharedGlobalGain);
 
       const clipSource = sharedCtx.createMediaElementSource(videoEl);
       clipSource.connect(clipGain);
 
       const recordingGain = sharedCtx.createGain();
-      recordingGain.gain.value = recordingVolumeId ? parseFloat(document.getElementById(recordingVolumeId)?.value || 1) : 1;
+      recordingGain.gain.value = initialVolume;
       recordingGain.connect(sharedGlobalGain);
 
       graph = { clipGain, clipSource, recordingGain, lastBaseCtxTime: 0, lastStartVideoMs: 0,
                 lastRescheduleTime: 0,
-                desiredClipVolume: parseFloat(document.getElementById(clipVolumeId)?.value || 1) };
+                desiredClipVolume: initialVolume };
       graphs.set(videoEl, graph);
     }
 
     return { audioCtx: sharedCtx, globalGain: sharedGlobalGain, ...graph };
   }
 
-  function setClipVolume(videoEl, value) {
+  function setVolume(videoEl, value) {
     const graph = graphs.get(videoEl);
-    if (graph) { graph.desiredClipVolume = value; graph.clipGain.gain.value = value; }
+    if (!graph) return;
+    graph.desiredClipVolume = value;
+    graph.clipGain.gain.value = value;
+    graph.recordingGain.gain.value = value;
+  }
+
+  function setClipVolume(videoEl, value) {
+    setVolume(videoEl, value);
   }
 
   function setRecordingVolume(videoEl, value) {
-    const graph = graphs.get(videoEl);
-    if (graph) graph.recordingGain.gain.value = value;
+    setVolume(videoEl, value);
   }
 
   function setBoostEnabled(enabled) {
@@ -173,6 +181,7 @@ const PlaybackEngine = (() => {
   return {
     esc,
     ensureAudioGraph,
+    setVolume,
     setClipVolume,
     setRecordingVolume,
     setBoostEnabled,

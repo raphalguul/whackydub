@@ -154,8 +154,7 @@
         <button id="host-playback-replay-btn" class="btn btn-secondary">🔄 Replay</button>
         <button id="host-start-dub-btn" class="btn btn-primary" style="display:none">Start Dub Phase</button>
         <input type="range" id="host-playback-progress" min="0" max="100" value="0">
-        <input type="range" id="host-playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Master Volume (0–2x)">
-        <input type="range" id="host-recording-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Recording Volume (0–2x)">
+        <input type="range" id="host-playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Volume (0–2x)">
         <label class="volume-label" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;color:var(--text-dim);margin-left:8px">
           <input type="checkbox" id="host-game-boost" checked> +6dB Boost
         </label>
@@ -191,8 +190,7 @@
       <button id="playback-export-btn" class="btn btn-secondary" style="display:none" title="Save current submission as MP4">💾 Save</button>
       <button id="playback-back-to-voting-btn" class="btn btn-secondary" style="display:none">↩ Back to Voting</button>
       <button id="playback-end-voting-btn" class="btn btn-warning" style="display:none">🗳 End Voting</button>
-      <input type="range" id="playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Master Volume (0–2x)">
-      <input type="range" id="recording-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Recording Volume (0–2x)">
+      <input type="range" id="playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Volume (0–2x)">
       <label class="volume-label" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;color:var(--text-dim);margin-left:8px">
         <input type="checkbox" id="game-boost" checked> +6dB Boost
       </label>
@@ -360,11 +358,7 @@
       <label>Target Loudness (LUFS)</label>
       <input id="set-audio-target-lufs" type="number" min="-30" max="-5" step="0.5" value="-20">
     </div>
-    <div class="settings-divider">Saved Clips</div>
-    <div class="setting-row toggle-row">
-      <label>Apply playback volume/boost to saved clips</label>
-      <label class="toggle"><input id="set-apply-playback-volume" type="checkbox" checked><span class="slider"></span></label>
-    </div>
+
     </div>
   </div>
 </div>
