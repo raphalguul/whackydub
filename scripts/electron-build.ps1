@@ -1,5 +1,6 @@
 param(
-  [switch]$Dir
+  [switch]$Dir,
+  [switch]$Publish
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,6 +9,11 @@ $root = Split-Path $PSScriptRoot -Parent
 $pkgPath = Join-Path $root "package.json"
 $distDir = Join-Path $root "dist-electron"
 $builder = Join-Path $root "node_modules\.bin\electron-builder.cmd"
+
+# --- Publishing requires a GitHub token --------------------------------------
+if ($Publish -and -not $env:GH_TOKEN) {
+  throw "Publishing needs GH_TOKEN (a GitHub token with repo/release access) in the environment."
+}
 
 # --- Show current + latest existing versions --------------------------------
 $pkgRaw = Get-Content -LiteralPath $pkgPath -Raw
@@ -51,6 +57,14 @@ if ($new -ne $current) {
   }
   [System.IO.File]::WriteAllText($pkgPath, $newRaw, [System.Text.UTF8Encoding]::new($false))
   Write-Host "package.json version updated: $current -> $new" -ForegroundColor Green
+  # Keep the lockfile in sync — CI builds with `npm ci`, which requires
+  # package-lock.json to match package.json.
+  Push-Location $root
+  try {
+    & npm install --package-lock-only --no-audit --no-fund | Out-Null
+  } finally {
+    Pop-Location
+  }
 } else {
   Write-Host "Using current version: $new" -ForegroundColor Green
 }
@@ -60,6 +74,8 @@ Write-Host ""
 Write-Host "Running electron-builder..." -ForegroundColor Cyan
 if ($Dir) {
   & $builder --win --dir
+} elseif ($Publish) {
+  & $builder --win --publish always
 } else {
   & $builder --win
 }

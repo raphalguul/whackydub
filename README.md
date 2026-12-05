@@ -57,7 +57,7 @@ Ignore this. Network settings are handled by [WhackyHub](https://github.com/raph
 
 ## Updates
 
-**Not yet tested:** WhackyDub checks GitHub Releases on startup. You can install an update, skip that exact version until a newer one appears, or wait until next launch. You can also check manually before starting a game by clicking **Check For Updates**.
+The installed app checks GitHub Releases on startup. When a new version is found you can update now, skip that exact version until a newer one appears, or wait until next launch. You can also check manually before starting a game by clicking **Check For Updates** on the host dashboard. Updates require the app to restart; if you choose to wait, a downloaded update installs the next time you quit.
 
 ## Credits
 

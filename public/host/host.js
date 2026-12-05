@@ -288,6 +288,10 @@ function showScreen(id) {
     window.scrollTo(0, 0);
     stopSteamPoll();
   }
+  // Auto-update prompts are queued by the main process while a game is live;
+  // this is what lets them flush once the dashboard is back on the create
+  // screen. Players' browsers have no electronAPI, hence the optional calls.
+  window.electronAPI?.setGameActive?.(id !== 'screen-create');
 }
 
 /* ── Socket ────────────────────────────────────────── */
@@ -1349,42 +1353,92 @@ function getDefaultSettings() {
   const btn = document.getElementById('check-update-btn');
   const statusEl = document.getElementById('update-status');
 
-  if (!isElectron) {
-    section.style.display = 'none';
+  if (!isElectron || !section || !btn || !statusEl) {
+    if (section) section.style.display = 'none';
     return;
   }
 
+  let packaged = true;
+
+  function renderState(state) {
+    if (!state) return;
+    packaged = !!state.packaged;
+    if (!packaged) {
+      btn.disabled = true;
+      btn.textContent = 'Check For Updates';
+      statusEl.textContent = 'Automatic updates are available in the installed app.';
+      return;
+    }
+    const parts = [`Version ${state.version}`];
+    if (state.skippedVersion) {
+      parts.push(`Skipping ${state.skippedVersion}; a newer version will prompt again.`);
+    } else {
+      parts.push('A check runs on startup.');
+    }
+    statusEl.textContent = parts.join(' · ');
+  }
+
+  function renderResult(result, state) {
+    if (!result || !result.ok) {
+      statusEl.textContent = (result && result.error) || 'Could not check for updates.';
+      return;
+    }
+    if (!result.available) {
+      statusEl.textContent = `Version ${state ? state.version : ''} is up to date.`;
+      return;
+    }
+    if (result.skipped) {
+      statusEl.textContent = `Version ${result.version} is available but skipped. A newer version will prompt again; click the button to install it anyway.`;
+      return;
+    }
+    if (result.action === 'download') {
+      statusEl.textContent = `Downloading version ${result.version}…`;
+    } else if (result.action === 'skip') {
+      statusEl.textContent = `Skipping version ${result.version}. A newer version will prompt again.`;
+    } else if (result.action === 'later') {
+      statusEl.textContent = `Version ${result.version} is available. You can update any time.`;
+    } else if (result.deferred) {
+      statusEl.textContent = `Version ${result.version} is available. The prompt will appear when you are back on this screen.`;
+    } else {
+      statusEl.textContent = `Version ${result.version} is available.`;
+    }
+  }
+
   btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.textContent = 'Checking...';
     statusEl.textContent = '';
-
     try {
       const result = await window.electronAPI.checkForUpdates();
-      if (result.available) {
-        statusEl.innerHTML = `Update available: <strong>v${result.version}</strong>`;
-        btn.textContent = 'Download Update';
-        btn.disabled = false;
-        btn.onclick = () => {
-          window.electronAPI.openExternal(result.url);
-          btn.textContent = 'Update Available';
-          btn.disabled = true;
-        };
-      } else {
-        btn.textContent = 'Up to Date';
-        statusEl.textContent = result.error || 'You are running the latest version.';
-        setTimeout(() => {
-          btn.textContent = 'Check for Updates';
-          btn.disabled = false;
-          statusEl.textContent = '';
-        }, 3000);
-      }
+      const state = await window.electronAPI.getUpdateState();
+      renderState(state);
+      renderResult(result, state);
     } catch (err) {
-      btn.textContent = 'Check for Updates';
-      btn.disabled = false;
-      statusEl.textContent = 'Could not check for updates.';
+      statusEl.textContent = (err && err.message) || 'Could not check for updates.';
+    } finally {
+      btn.textContent = 'Check For Updates';
+      btn.disabled = !packaged;
     }
   });
+
+  // The main process pushes state after startup checks and downloads.
+  window.electronAPI.onUpdateState((state) => {
+    renderState(state);
+    if (state.downloading) statusEl.textContent = 'Downloading update…';
+  });
+
+  // Report the current screen so a queued update prompt can flush on load.
+  // currentScreen is null until the first showScreen() — that is still the
+  // create screen, so only a known non-create screen counts as "in game".
+  window.electronAPI.setGameActive(!!currentScreen && currentScreen !== 'screen-create');
+
+  window.electronAPI.getUpdateState()
+    .then((state) => {
+      renderState(state);
+      btn.disabled = !packaged;
+    })
+    .catch(() => {});
 })();
 
 (function initRerunSetup() {

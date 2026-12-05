@@ -22,6 +22,13 @@ function getStartServer() {
 }
 const config = require('../config');
 const binaryManager = require('./binary-manager');
+// electron-updater is only needed once the app is ready and busy with an
+// update check, so load it lazily like the server module above.
+let _autoUpdater = null;
+function getAutoUpdater() {
+  if (!_autoUpdater) _autoUpdater = require('electron-updater').autoUpdater;
+  return _autoUpdater;
+}
 
 let mainWindow = null;
 let mainWindowReady = false;
@@ -102,6 +109,41 @@ function updateSettings(partial) {
   const settings = loadSettings();
   Object.assign(settings, partial);
   saveSettings(settings);
+}
+
+// ── Update preferences ──────────────────────────────────────
+// Kept in its own userData file (not settings.json) so a factory-reset of game
+// settings can never silently re-enable update prompts. Survives app updates
+// because userData lives outside the install directory.
+
+function getUpdateSettingsPath() {
+  return path.join(app.getPath('userData'), 'update-settings.json');
+}
+
+function readUpdateSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(getUpdateSettingsPath(), 'utf8'));
+    return {
+      skippedVersion: typeof raw.skippedVersion === 'string' ? raw.skippedVersion : null,
+      lastCheckAt: typeof raw.lastCheckAt === 'string' ? raw.lastCheckAt : null,
+    };
+  } catch {
+    return { skippedVersion: null, lastCheckAt: null };
+  }
+}
+
+function writeUpdateSettings(settings) {
+  try {
+    const dir = path.dirname(getUpdateSettingsPath());
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(getUpdateSettingsPath(), JSON.stringify({
+      skippedVersion: settings.skippedVersion || null,
+      lastCheckAt: settings.lastCheckAt || null,
+    }, null, 2));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 }
 
 function isFirstRun() {
@@ -354,25 +396,20 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('check-for-updates', async () => {
-    try {
-      const currentVersion = app.getVersion();
-      const res = await fetch('https://api.github.com/repos/raphalguul/whackydub/releases/latest');
-      if (!res.ok) return { available: false, error: 'Could not check for updates' };
-      const release = await res.json();
-      const latestVersion = release.tag_name.replace(/^v/, '');
-      if (latestVersion > currentVersion) {
-        return {
-          available: true,
-          version: latestVersion,
-          url: release.html_url,
-          notes: release.body,
-        };
-      }
-      return { available: false };
-    } catch (err) {
-      return { available: false, error: err.message };
-    }
+  // ── Auto-update ──────────────────────────────────────────
+  // See the `runUpdateCheck` section below. All dialogs are raised by the main
+  // process; the renderer only displays status and triggers a manual check.
+  ipcMain.handle('get-update-state', () => getUpdateState());
+
+  ipcMain.handle('check-for-updates', async () => await runUpdateCheck({ manual: true }));
+
+  // The host page reports whether a game is live so an update prompt never
+  // lands mid-game; it is queued and shown when the dashboard is back on the
+  // create screen. Fire-and-forget: the renderer must never block on a dialog.
+  ipcMain.on('set-game-active', (_, active) => {
+    const wasActive = gameActive;
+    gameActive = !!active;
+    if (wasActive && !gameActive) flushDeferredUpdateAction();
   });
 
   ipcMain.handle('get-binary-status', () => {
@@ -486,10 +523,267 @@ function registerIpcHandlers() {
   });
 }
 
+// ── Auto-update ─────────────────────────────────────────────
+// electron-updater reads resources/app-update.yml (generated from the
+// `publish` block in electron-builder.yml) and pulls latest.yml plus the
+// installer from GitHub Releases. Only packaged builds can update: a dev run
+// has no install directory and no app-update.yml.
+
+let updateCheckInProgress = false;
+let updateDownloadInProgress = false;
+let updateIsAvailable = false;
+let gameActive = false;
+let deferredUpdateAction = null;
+
+// Native dialogs from the main process are safe (the renderer alert()/confirm()
+// focus bug only affects `public/host`). Attach them to the window when there
+// is one so they are modal to the dashboard instead of a detached dialog.
+function showMessageBox(options) {
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+}
+
+function getUpdateState() {
+  const prefs = readUpdateSettings();
+  return {
+    packaged: app.isPackaged,
+    version: app.getVersion(),
+    skippedVersion: prefs.skippedVersion,
+    lastCheckAt: prefs.lastCheckAt,
+    available: updateIsAvailable,
+    downloading: updateDownloadInProgress,
+  };
+}
+
+function sendUpdateState() {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('update-state', getUpdateState());
+  }
+}
+
+// Update dialogs must never interrupt a live game: the host dashboard reports
+// when a game is active, and anything due meanwhile is parked until it is back
+// on the create screen.
+async function whenGameIdle(fn) {
+  if (gameActive) {
+    deferredUpdateAction = fn;
+    return null;
+  }
+  return await fn();
+}
+
+async function flushDeferredUpdateAction() {
+  const action = deferredUpdateAction;
+  deferredUpdateAction = null;
+  if (!action) return;
+  try {
+    await action();
+  } catch (e) {
+    console.error('[UPDATE] Deferred prompt failed:', e);
+  }
+}
+
+function configureAutoUpdater() {
+  try {
+    const autoUpdater = getAutoUpdater();
+    autoUpdater.autoDownload = false;
+    // "Later" after a download installs silently on the next quit.
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('error', (error) => {
+      console.error('[UPDATE]', error && error.message ? error.message : error);
+    });
+    autoUpdater.on('update-downloaded', async (info) => {
+      updateDownloadInProgress = false;
+      sendUpdateState();
+      await whenGameIdle(() => showUpdateReadyDialog(info));
+    });
+  } catch (e) {
+    // A missing/broken updater must never block app startup; the manual check
+    // surfaces the error through runUpdateCheck's result instead.
+    console.error('[UPDATE] Could not initialise the updater:', e);
+  }
+}
+
+async function showUpdateReadyDialog(info) {
+  const { response } = await showMessageBox({
+    type: 'info',
+    title: 'Whacky Dub update ready',
+    message: `Version ${info.version} is ready to install.`,
+    detail: 'Whacky Dub must restart to finish installing the update. You can also choose Later and it will install the next time you quit.',
+    buttons: ['Restart now', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) {
+    // Visible installer run: the custom NSIS macro asks about overwriting
+    // modified shipped files. Silent installs (install-on-quit) default to
+    // keeping them.
+    getAutoUpdater().quitAndInstall(false, true);
+  }
+}
+
+function decodeReleaseNoteEntities(text) {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#0?39;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, decimal) => {
+      const code = Number(decimal);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&amp;/gi, '&');
+}
+
+function releaseNoteToPlainText(value) {
+  if (typeof value !== 'string' || !value) return '';
+
+  // GitHub release notes are HTML (e.g. <p>, <br>, <li>). Strip tags before
+  // decoding entities so literal angle brackets in the text survive.
+  const withoutTags = value
+    .replace(/<\s*br\s*\/?\s*>/gi, '\n')
+    .replace(/<\/(?:p|div|h[1-6]|li|ul|ol|blockquote|tr|table)>/gi, '\n')
+    .replace(/<[^>]*>/g, '');
+
+  return decodeReleaseNoteEntities(withoutTags)
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function releaseNotesText(info) {
+  const notes = info && info.releaseNotes;
+  if (Array.isArray(notes)) {
+    return notes
+      .map((item) => releaseNoteToPlainText(item && item.note))
+      .filter(Boolean)
+      .join('\n');
+  }
+  return releaseNoteToPlainText(notes);
+}
+
+async function downloadUpdate() {
+  // Only download after a check that actually found a newer version: otherwise
+  // electron-updater has no cached update info and throws "Please check update first".
+  if (!updateIsAvailable || updateDownloadInProgress) return;
+  updateDownloadInProgress = true;
+  sendUpdateState();
+  try {
+    await getAutoUpdater().downloadUpdate();
+  } catch (e) {
+    updateDownloadInProgress = false;
+    sendUpdateState();
+    await showMessageBox({
+      type: 'error',
+      title: 'Whacky Dub update',
+      message: 'Could not download the update.',
+      detail: e && e.message ? e.message : String(e),
+    });
+  }
+}
+
+async function showUpdateDialog(info, options = {}) {
+  const manual = !!options.manual;
+  const version = String(info.version || '');
+  const prefs = readUpdateSettings();
+  const wasSkipped = prefs.skippedVersion === version;
+  // A manual check can still install a version the user skipped, so it gets a
+  // simpler prompt (and no way to skip again).
+  const buttons = manual && wasSkipped
+    ? ['Install now', 'Close']
+    : ['Update now', 'Skip this version', 'Not now'];
+  const notes = releaseNotesText(info);
+  const detail = [
+    wasSkipped
+      ? 'You previously chose to skip this version.'
+      : 'A newer version of Whacky Dub is available.',
+    '',
+    notes || 'Open the GitHub release page for details.',
+  ].join('\n');
+
+  const { response } = await showMessageBox({
+    type: 'info',
+    title: 'Whacky Dub update',
+    message: `Version ${version} is available.`,
+    detail,
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+  });
+
+  if (response === 0) {
+    // Kick off the download; the "ready to install" dialog follows later.
+    downloadUpdate();
+    return { action: 'download' };
+  }
+
+  if (!manual && !wasSkipped && response === 1) {
+    prefs.skippedVersion = version;
+    writeUpdateSettings(prefs);
+    sendUpdateState();
+    return { action: 'skip' };
+  }
+
+  return { action: 'later' };
+}
+
+async function runUpdateCheck(options = {}) {
+  const manual = !!options.manual;
+  if (!app.isPackaged) {
+    return {
+      ok: false,
+      packaged: false,
+      error: 'Update checks are only available in the installed app.',
+    };
+  }
+  if (updateCheckInProgress || updateDownloadInProgress) {
+    return { ok: false, packaged: true, busy: true, error: 'An update check is already in progress.' };
+  }
+
+  updateCheckInProgress = true;
+  updateIsAvailable = false;
+  const prefs = readUpdateSettings();
+  prefs.lastCheckAt = new Date().toISOString();
+  writeUpdateSettings(prefs);
+  sendUpdateState();
+
+  try {
+    const result = await getAutoUpdater().checkForUpdates();
+    const info = result && result.updateInfo;
+
+    // checkForUpdates() returns updateInfo even when the installed version is
+    // already current. Only isUpdateAvailable means there is a newer release.
+    updateIsAvailable = !!(result && result.isUpdateAvailable) && !!info && !!info.version;
+    sendUpdateState();
+    if (!updateIsAvailable) return { ok: true, packaged: true, available: false };
+
+    if (!manual && prefs.skippedVersion === info.version) {
+      return { ok: true, packaged: true, available: true, version: String(info.version), skipped: true };
+    }
+
+    const choice = await whenGameIdle(() => showUpdateDialog(info, { manual }));
+    const base = { ok: true, packaged: true, available: true, version: String(info.version) };
+    if (!choice) return { ...base, deferred: true };
+    return { ...base, ...choice };
+  } catch (e) {
+    return { ok: false, packaged: true, error: e && e.message ? e.message : String(e) };
+  } finally {
+    updateCheckInProgress = false;
+  }
+}
+
 // ── Main ────────────────────────────────────────────────────
 
 app.whenReady().then(async () => {
   if (!gotTheLock) return;
+
+  configureAutoUpdater();
 
   // Create the main window and show the splash FIRST so the user sees
   // something immediately — before any of the synchronous IPC registration
@@ -637,6 +931,15 @@ app.whenReady().then(async () => {
   sendLoadingProgress({ phase: 'ready', pct: 100, label: 'Ready', detail: null });
   // Server is up — switch from the loading page to the host dashboard.
   mainWindow.loadURL(`http://localhost:${config.HOST_PORT}/host`);
+
+  // Startup update check (installed builds only). Delayed so it never competes
+  // with server boot; failures are silent here — the landing page still has a
+  // manual "Check For Updates" button.
+  if (app.isPackaged) {
+    setTimeout(() => {
+      runUpdateCheck({ manual: false }).catch((e) => console.error('[UPDATE] Startup check failed:', e));
+    }, 3000);
+  }
 });
 
 app.on('window-all-closed', () => {
@@ -646,31 +949,46 @@ app.on('window-all-closed', () => {
   // If mainWindowReady is false, the wizard just closed — don't quit yet
 });
 
-app.on('before-quit', async () => {
-  if (serverHandles) {
-    console.log('[Electron] Shutting down server...');
-    // notifyShutdown emits `server-shutdown` to every client and waits for the
-    // packet to drain — a bare emit right before close can drop it.
-    try {
-      if (serverHandles.notifyShutdown) await serverHandles.notifyShutdown();
-      else if (serverHandles.io) serverHandles.io.emit('server-shutdown');
-    } catch {}
+// Quit is gated so the async server teardown finishes before the process
+// exits. electron-updater's install-on-quit handler runs on the real `quit`
+// event, so it must not be pre-empted by a half-finished shutdown.
+let quitting = false;
 
-    await new Promise((resolve) => {
-      if (serverHandles.server) {
-        serverHandles.server.close(() => {
-          if (serverHandles.hostServer) {
-            serverHandles.hostServer.close(resolve);
-          } else {
-            resolve();
-          }
-        });
-      } else {
-        resolve();
-      }
-      setTimeout(resolve, 3000);
+async function shutdownServer() {
+  if (!serverHandles) return;
+  console.log('[Electron] Shutting down server...');
+  // notifyShutdown emits `server-shutdown` to every client and waits for the
+  // packet to drain — a bare emit right before close can drop it.
+  try {
+    if (serverHandles.notifyShutdown) await serverHandles.notifyShutdown();
+    else if (serverHandles.io) serverHandles.io.emit('server-shutdown');
+  } catch {}
+
+  await new Promise((resolve) => {
+    if (serverHandles.server) {
+      serverHandles.server.close(() => {
+        if (serverHandles.hostServer) {
+          serverHandles.hostServer.close(resolve);
+        } else {
+          resolve();
+        }
+      });
+    } else {
+      resolve();
+    }
+    setTimeout(resolve, 3000);
+  });
+
+  serverHandles = null;
+}
+
+app.on('before-quit', (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  shutdownServer()
+    .catch((e) => console.error('[Electron] Shutdown failed:', e))
+    .finally(() => {
+      quitting = true;
+      app.quit();
     });
-
-    serverHandles = null;
-  }
 });

@@ -1,10 +1,14 @@
 {
   "name": "whacky-dub",
   "productName": "WhackyDub",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "author": "Raph al Guul",
   "license": "LicenseRef-Whacky-NonCommercial-1.0",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/raphalguul/whackydub.git"
+  },
   "main": "electron/main.js",
   "scripts": {
     "start": "node server.js --local",
@@ -13,7 +17,8 @@
     "build": "npm run electron:build",
     "build:dir": "npm run electron:build:dir",
     "electron:build": "powershell -NoProfile -ExecutionPolicy Bypass -File \"scripts\\electron-build.ps1\"",
-    "electron:build:dir": "powershell -NoProfile -ExecutionPolicy Bypass -File \"scripts\\electron-build.ps1\" -Dir"
+    "electron:build:dir": "powershell -NoProfile -ExecutionPolicy Bypass -File \"scripts\\electron-build.ps1\" -Dir",
+    "release": "powershell -NoProfile -ExecutionPolicy Bypass -File \"scripts\\electron-build.ps1\" -Publish"
   },
   "dependencies": {
     "dotenv": "^16.6.1",

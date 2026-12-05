@@ -1,0 +1,43 @@
+name: Release
+
+# Tag a version (vX.Y.Z) whose package.json version matches, and CI builds the
+# NSIS installer and publishes it to GitHub Releases together with latest.yml
+# and the .exe.blockmap — the three files electron-updater needs. The `publish`
+# block in electron-builder.yml generates resources/app-update.yml inside the
+# app and the update metadata in dist-electron/.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package.json
+        shell: pwsh
+        run: |
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+          if ($pkgVersion -ne $tagVersion) {
+            throw "package.json version ($pkgVersion) does not match tag ($tagVersion)"
+          }
+
+      - name: Build and publish Windows release
+        run: npx electron-builder --win nsis --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

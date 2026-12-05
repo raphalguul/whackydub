@@ -1,6 +1,17 @@
 appId: com.whacky-dub.app
 productName: WhackyDub
 
+# Auto-update feed. electron-updater reads resources/app-update.yml (generated
+# from this block) and downloads latest.yml + the installer from the matching
+# GitHub release. `releaseType: release` makes a tagged CI build immediately
+# visible to installed apps (electron-updater ignores drafts). Requires the
+# repo to be public — installed apps fetch the feed anonymously.
+publish:
+  provider: github
+  owner: raphalguul
+  repo: whackydub
+  releaseType: release
+
 directories:
   output: dist-electron
 

@@ -22,8 +22,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   openServerSetupGuide: () => ipcRenderer.invoke('open-server-setup-guide'),
 
-  // Update check
+  // Auto-update (installed app only)
+  getUpdateState: () => ipcRenderer.invoke('get-update-state'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  setGameActive: (active) => ipcRenderer.send('set-game-active', !!active),
+  onUpdateState: (callback) => {
+    const listener = (_, data) => callback(data);
+    ipcRenderer.on('update-state', listener);
+    return () => ipcRenderer.removeListener('update-state', listener);
+  },
 
   // Binary management
   getBinaryStatus: () => ipcRenderer.invoke('get-binary-status'),
