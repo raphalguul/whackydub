@@ -62,7 +62,7 @@ The installed app checks GitHub Releases on startup. When a new version is found
 
 Thanks go to Abyss, Dib, Duke, Kimbo, Lazytown, Lox and many more who have helped me test this software in real-life scenarios. If you want to play WhackySuite games and maybe even want a sneak peek at new versions, join us on the [SJB discord](https://discord.com/channels/@me/1441607512024420556/1530236730920407070).
 
-Emoji artwork is from Twemoji by Twitter, Inc. and other contributors, licensed under CC-BY 4.0. Files in public/emoji/ (and the generated 128px variants in cache/emojis-small/ where applicable) are Â© Twitter, Inc. and other contributors.
+Emoji artwork is from Twemoji by Twitter, Inc. and other contributors, licensed under CC-BY 4.0. Files in public/emoji/ (and the generated 128px variants in cache/emojis-small/ where applicable) are © Twitter, Inc. and other contributors.
 
 The sample Pack contains the following music:
 
