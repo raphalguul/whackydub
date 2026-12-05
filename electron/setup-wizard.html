@@ -71,7 +71,7 @@
   <!-- Step 1: Welcome -->
   <div id="step-1" class="step active">
     <div class="step-indicator">
-      <div class="step-dot active"></div><div class="step-dot"></div><div class="step-dot"></div><div class="step-dot"></div>
+      <div class="step-dot active"></div><div class="step-dot"></div><div class="step-dot"></div>
     </div>
     <h1>Welcome to Whacky Dub</h1>
     <p>Let's get things set up. This will only take a minute.</p>
@@ -88,7 +88,7 @@
   <!-- Step 2: Content Sources -->
   <div id="step-2" class="step">
     <div class="step-indicator">
-      <div class="step-dot done"></div><div class="step-dot active"></div><div class="step-dot"></div><div class="step-dot"></div>
+      <div class="step-dot done"></div><div class="step-dot active"></div><div class="step-dot"></div>
     </div>
     <h1>Content Sources</h1>
     <p>Choose where Whacky Dub finds clip packs. You can add more sources later.</p>
@@ -155,7 +155,7 @@
   <!-- Step 3: Binaries -->
   <div id="step-3" class="step">
     <div class="step-indicator">
-      <div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot active"></div><div class="step-dot"></div>
+      <div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot active"></div>
     </div>
     <h1>Required Tools</h1>
 
@@ -210,31 +210,11 @@
     <div class="actions">
       <button class="btn btn-skip" onclick="skipSetup()">Skip</button>
       <div class="actions-right">
-        <button class="btn btn-primary" onclick="goToStep(4)">Continue</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Step 4: Network -->
-  <div id="step-4" class="step">
-    <div class="step-indicator">
-      <div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot active"></div>
-    </div>
-    <h1>Network Setup</h1>
-    <p>Players connect to your server via a public URL. Set this up now or skip for LAN-only play.</p>
-
-    <label style="font-size:0.85rem;color:#aaa;margin-top:4px;display:block">Public URL:</label>
-    <input id="public-url" class="input" type="url" placeholder="https://your-game.example.com">
-
-    <div id="lan-ips" style="margin-top:12px"></div>
-
-    <div class="actions">
-      <button class="btn btn-skip" onclick="skipSetup()">Skip</button>
-      <div class="actions-right">
         <button class="btn btn-primary" onclick="finishSetup()">Finish Setup</button>
       </div>
     </div>
   </div>
+
 </div>
 
 <script>
@@ -248,7 +228,6 @@ const collected = {
   whisperModelsDir: '',
   transcribeEnabled: true,
   transcribeUseCuda: false,
-  publicUrl: '',
 };
 
 let activeDownload = false;
@@ -287,7 +266,6 @@ function goToStep(n) {
 
   if (n === 2) { detectSteamWorkshop(); detectWTDInstall(); renderCustomDirs(); }
   if (n === 3) checkBinaries();
-  if (n === 4) loadNetworkInfo();
 }
 
 function skipSetup() {
@@ -297,8 +275,6 @@ function skipSetup() {
 }
 
 function finishSetup() {
-  collected.publicUrl = document.getElementById('public-url').value.trim();
-
   // Determine transcription settings based on what was configured
   const hasWhisper = !!(collected.whisperCpuDir || collected.whisperCudaDir);
   const hasModels = !!collected.whisperModelsDir;
@@ -822,25 +798,6 @@ async function browseModelsFolder() {
       statusEl.textContent = 'No recognized model files found in this folder. Expected: ggml-*.bin';
       statusEl.className = 'status not-found';
     }
-  }
-}
-
-// ── Network Info ─────────────────────────────────────────
-
-async function loadNetworkInfo() {
-  const ips = await window.electronAPI.getLanIPs();
-  const container = document.getElementById('lan-ips');
-  if (ips.length > 0) {
-    let html = '<p style="font-size:0.85rem;color:#aaa;margin-bottom:6px">Your LAN IP addresses:</p>';
-    for (const ip of ips) {
-      html += `<div class="status info" style="font-family:monospace;cursor:pointer" onclick="navigator.clipboard.writeText('http://${ip.address}:3000/player/')">${ip.name}: ${ip.address} (click to copy player link)</div>`;
-    }
-    container.innerHTML = html;
-  }
-
-  const settings = await window.electronAPI.getSettings();
-  if (settings.publicUrl) {
-    document.getElementById('public-url').value = settings.publicUrl;
   }
 }
 </script>

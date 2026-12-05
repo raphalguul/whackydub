@@ -157,9 +157,6 @@ config.resolveForElectron = function resolveForElectron(app, settings = {}) {
     config.WHISPER_MODELS_DIR = path.join(binariesDir, 'whisper-models');
   }
 
-  // Cloudflare config path (writable in user data, not the app bundle)
-  config.CF_CONFIG_PATH = path.join(userData, 'cloudflare-config.json');
-
   // Writable files that were on __dirname (inside the asar in packaged builds)
   config.WORKSHOP_CACHE_FILE = path.join(userData, 'workshop-names.json');
   config.CLIP_HISTORY_FILE = path.join(userData, 'clip-play-history.json');

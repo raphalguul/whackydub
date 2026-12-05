@@ -41,10 +41,6 @@ After launching the app, click on Run Setup Wizard
 - The game will try to find [ffmpeg](https://ffmpeg.org/download.html). Alternatively, you can point it to the install folder
 - If you want to use local audio transcription you will need additional binaries. Download the CUDA/GPU package if you have an Nvidia GPU. Otherwise download the CPU package (much slower). You will also need at least one model. The large model yields the best results, but smaller models require less space and are faster
 
-### Network
-
-Ignore this. Network settings are handled by [WhackyHub](https://github.com/raphalguul/whacky-hub).
-
 ## How to Play
 
 - Click on Create Game. This will generate a room code with which players can join through your website/local network

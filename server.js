@@ -215,17 +215,6 @@ hostApp.use(securityHeaders);
 
 app.use(express.json());
 
-// Load Cloudflare config for D1 (used by other features)
-let cfConfig = null;
-try {
-  const cfgPath = config.CF_CONFIG_PATH;
-  cfConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-} catch {}
-if (!cfConfig) cfConfig = {};
-if (process.env.CF_ACCOUNT_ID) cfConfig.AccountId = process.env.CF_ACCOUNT_ID;
-if (process.env.CF_API_TOKEN) cfConfig.ApiToken = process.env.CF_API_TOKEN;
-if (process.env.CF_D1_DATABASE_ID) cfConfig.D1DatabaseId = process.env.CF_D1_DATABASE_ID;
-
 // Ensure recordings directory
 if (!fs.existsSync(config.RECORDINGS_DIR)) {
   fs.mkdirSync(config.RECORDINGS_DIR, { recursive: true });
