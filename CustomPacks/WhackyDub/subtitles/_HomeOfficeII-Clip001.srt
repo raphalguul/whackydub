@@ -1,0 +1,9 @@
+1
+00:00:00,000 --> 00:00:05,500
+Jill: Yesterday I wanted to buy some toilet paper, but I went to three different stores and they were all sold out.
+
+2
+00:00:05,500 --> 00:00:08,050
+Jack: [male_dub]
+
+# METADATA: Dub Editor CC 3.0.0

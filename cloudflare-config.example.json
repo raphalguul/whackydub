@@ -1,0 +1,6 @@
+{
+  "AccountId": "your_cloudflare_account_id",
+  "ApiToken": "your_cloudflare_api_token",
+  "KvNamespaceId": "your_kv_namespace_id",
+  "D1DatabaseId": "your_d1_database_id"
+}

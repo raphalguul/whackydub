@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link rel="icon" href="/favicon.ico">
+<title>Whacky Dub</title>
+<link rel="stylesheet" href="game.css">
+<script>
+  (function () {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var room = params.get('room'), name = params.get('name');
+      if (!room || !name) return;
+      var joinScreen = document.getElementById('screen-join');
+      if (joinScreen) { joinScreen.classList.remove('active'); joinScreen.style.display = 'none'; }
+      // A stored session means this load is a resume, which hides itself on
+      // success and falls back to showJoinScreen (→ showJoinOverlay) if it
+      // fails — only fresh joins need the pre-game spinner.
+      var hasSession = false;
+      try {
+        hasSession = !!(
+          (localStorage.getItem('wd-token') && localStorage.getItem('wd-room')) ||
+          (localStorage.getItem('wd-audience-token') && localStorage.getItem('wd-audience-room'))
+        );
+      } catch (e) {}
+      if (hasSession) return;
+      function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+      var ov = document.createElement('div');
+      ov.id = 'join-overlay';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(13,13,14,.98);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10000;color:#fff;font-family:system-ui;gap:1rem;animation:fadeIn .2s ease';
+      ov.innerHTML = '<style>@keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes spin{to{transform:rotate(360deg)}}#join-overlay .spinner{width:48px;height:48px;border:4px solid #2a2a2c;border-top-color:#ff6b35;border-radius:50%;animation:spin 1s linear infinite}#join-overlay.fade-out{animation:fadeOut .3s ease forwards}@keyframes fadeOut{to{opacity:0}}</style><div class="spinner"></div><div style="font-size:1.2rem">Joining Whacky Dub\u2026</div><div style="font-size:.85rem;color:#888">Connecting to room <strong>' + esc(room) + '</strong> as <strong>' + esc(name) + '</strong></div>';
+      document.documentElement.appendChild(ov);
+      // Stuck-spinner backstop: if nothing took a screen within 15s (server
+      // down, dead URL, stalled join), drop the spinner — and restore the join
+      // form only when no other screen ended up active.
+      setTimeout(function () {
+        var el = document.getElementById('join-overlay');
+        if (!el) return;
+        el.remove();
+        if (!document.querySelector('.screen.active')) {
+          var js = document.getElementById('screen-join');
+          if (js) { js.classList.add('active'); js.style.display = ''; }
+        }
+      }, 15000);
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+
+<!-- SOFT RECONNECT BANNER (connection lost, still retrying quietly) -->
+<div id="reconnect-banner" style="display:none"></div>
+
+<!-- JOIN -->
+<div id="screen-join" class="screen active">
+  <div class="join-box">
+    <h1 class="logo">🎬 Whacky Dub</h1>
+    <div id="browser-warning" class="browser-warning" style="display:none">
+      <div class="browser-warning-text">
+        <strong>⚠️ Browser compatibility notice</strong>
+        <p>Firefox on mobile may not support microphone recording. For the best experience, we recommend <strong>Chrome</strong> or <strong>Safari</strong>.</p>
+        <p id="browser-warning-details" class="browser-warning-details" style="display:none"></p>
+      </div>
+      <button id="browser-warning-dismiss" class="browser-warning-dismiss" title="Dismiss">✕</button>
+    </div>
+    <input id="room-input" class="input" type="text" placeholder="Room Code" maxlength="20" autocomplete="off" autofocus>
+    <input id="name-input" class="input" type="text" placeholder="Your Name" maxlength="14" pattern="[A-Za-z0-9 ]*" title="Letters, numbers, and spaces only (no leading/trailing spaces)" autocomplete="off">
+    <div id="mic-test-section" class="mic-test-section" style="display:none">
+      <button id="mic-test-btn" class="btn btn-secondary mic-test-btn">🎤 Test Microphone</button>
+      <div id="mic-test-result" class="mic-test-result" style="display:none"></div>
+    </div>
+    <div class="join-buttons">
+      <button id="join-btn" class="btn btn-primary" disabled>Join Game</button>
+      <button id="join-audience-btn" class="btn btn-secondary" disabled>Join as Audience</button>
+    </div>
+    <div id="join-error" class="error-msg"></div>
+  </div>
+  <div id="public-games-section" class="public-games-section">
+    <div class="public-games-header">
+      <h3>Public Games</h3>
+      <button id="refresh-public-btn" class="btn btn-sm btn-secondary">↻ Refresh</button>
+    </div>
+    <div id="public-games-list" class="public-games-list">
+      <p class="hint" id="public-games-empty">No public games available</p>
+    </div>
+  </div>
+</div>
+
+<!-- LOBBY -->
+<div id="screen-lobby" class="screen">
+  <div class="lobby-box">
+    <h2>Waiting for host to start the game...</h2>
+    <div id="lobby-players" class="player-grid"></div>
+    <div id="lobby-audience" class="player-grid" style="display:none">
+      <div class="audience-list"></div>
+    </div>
+    <div id="emoji-picker" class="emoji-picker">
+      <label class="emoji-picker-label">Choose your icon:</label>
+      <div id="emoji-grid" class="emoji-grid"></div>
+    </div>
+    <p class="hint">You'll receive your clip when the game begins</p>
+  </div>
+</div>
+
+<!-- WATCH / DUB PHASE -->
+<div id="screen-watch" class="screen fullscreen">
+  <div class="watch-box fullscreen">
+    <div class="watch-header">
+      <div class="round-badge" id="watch-round">Round 1</div>
+      <div class="watch-timer" id="watch-timer"></div>
+    </div>
+    <button id="request-pause-btn" class="btn btn-sm btn-warning request-pause-btn" style="display:none">⏸ Request Pause</button>
+    <div class="video-container-full">
+      <div id="watch-host-message" class="watch-host-message" style="display:none;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-dim);">
+        <h2>Watch host's screen</h2>
+        <p>Video plays, then recording starts</p>
+      </div>
+      <video id="clip-video" playsinline preload="auto" muted></video>
+      <div id="subtitles-overlay" class="subtitles-overlay"></div>
+
+      <!-- Video preparing overlay -->
+      <div id="video-preparing-overlay" class="video-overlay" style="display:none">
+        <div class="video-overlay-content">
+          <div class="spinner"></div>
+          <p>Preparing video...</p>
+          <p class="hint">Compressing for streaming</p>
+        </div>
+      </div>
+
+      <!-- Video unavailable overlay -->
+      <div id="video-unavailable-overlay" class="video-overlay" style="display:none">
+        <div class="video-overlay-content">
+          <p>Video unavailable</p>
+          <p class="hint">Compression failed or timed out</p>
+        </div>
+      </div>
+      
+      <!-- Recording overlay (hidden by default) -->
+      <div id="record-overlay" class="record-overlay" style="display:none">
+        <div class="record-overlay-content">
+          <div class="record-countdown" id="record-countdown" style="display:none"></div>
+          <div class="record-timer" id="record-timer">--</div>
+          <div class="record-progress-bar" id="record-progress-bar"><div id="record-progress-fill"></div></div>
+          <div id="record-level-meter" class="record-level-meter" style="display:none">
+            <div id="record-level-fill" class="record-level-fill"></div>
+          </div>
+          <div id="record-subtitles" class="record-subtitles"></div>
+          <div class="record-status" id="record-status">Get ready...</div>
+          <button id="watch-again-btn" class="btn btn-secondary" style="display:block">👁 Watch Again</button>
+          <button id="record-btn" class="btn btn-record" style="display:none">🎤 Record</button>
+          <div id="record-preview" class="record-preview" style="display:none">
+            <audio id="preview-audio" controls></audio>
+            <div class="preview-actions">
+              <button id="re-record-btn" class="btn btn-secondary">🔄 Discard</button>
+              <button id="submit-btn" class="btn btn-primary">✓ Submit</button>
+            </div>
+          </div>
+          <div id="record-waiting" class="record-waiting" style="display:none">
+            <p>Waiting for other players...</p>
+            <div class="spinner"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="audience-sfx-container" style="display:none">
+      <div id="audience-sfx-prompt" class="audience-sfx-prompt"></div>
+      <button id="audience-sfx-record-btn" class="btn btn-primary" style="display:none">🎤 Record</button>
+      <div id="audience-sfx-done" style="display:none">
+        <p class="audience-sfx-done-text">Do you want to re-record any of your Awards sound effects?</p>
+        <div class="audience-sfx-buttons">
+          <button class="btn audience-sfx-choice-btn" data-award="wtf">😡 Fucked Up</button>
+          <button class="btn audience-sfx-choice-btn" data-award="eww">🤢 Gross</button>
+          <button class="btn audience-sfx-choice-btn" data-award="love">❤️ Beloved</button>
+        </div>
+      </div>
+      <div id="audience-sfx-status" class="audience-sfx-status" style="display:none"></div>
+    </div>
+    <div class="watch-controls-bar">
+      <button id="watch-play-btn" class="btn btn-play" style="display:none">⏸</button>
+      <button id="watch-record-btn" class="btn btn-primary" style="display:none">🎤 Record</button>
+      <input type="range" id="watch-volume" class="watch-volume-slider" min="0" max="1" step="0.05" value="1" title="Volume">
+    </div>
+  </div>
+</div>
+
+<!-- SUBMISSION WAITING OVERLAY -->
+<div id="submission-waiting-overlay" class="submission-waiting-overlay" style="display:none">
+  <div class="submission-waiting-inner">
+    <div class="success-icon">✓</div>
+    <h2>Submission successful</h2>
+    <p>Waiting for the game to continue...</p>
+    <div class="spinner"></div>
+  </div>
+</div>
+
+  <!-- VOTING -->
+<div id="screen-voting" class="screen">
+  <div class="voting-box">
+    <div class="round-badge" id="vote-round">Round X</div>
+    <div class="vote-timer" id="vote-timer">--</div>
+    <div class="vote-instructions">Pick the best dub! You can also award a bonus vote.</div>
+    <div id="clips-grid" class="clips-grid"></div>
+    <button id="submit-vote-btn" class="btn btn-primary" style="margin-top:16px">Submit Vote</button>
+    <div id="vote-waiting" class="vote-waiting" style="display:none">
+      <div class="spinner"></div>
+      <p>Submitted! Waiting for other players...</p>
+    </div>
+  </div>
+</div>
+
+<!-- RESULTS -->
+<div id="screen-results" class="screen">
+  <div class="results-box">
+    <div class="round-badge" id="results-round">Round X Results</div>
+    <div class="results-main">
+      <div id="results-content"></div>
+      <div id="scoreboard" class="scoreboard"></div>
+    </div>
+    <div id="results-waiting" class="results-waiting" style="display:none">
+      <p>Waiting for host to start next round...</p>
+      <div class="spinner"></div>
+    </div>
+  </div>
+</div>
+
+<!-- AWARDS -->
+<div id="screen-awards" class="screen">
+  <div class="gameover-box">
+    <div id="awards-container"></div>
+  </div>
+</div>
+
+<!-- GAME OVER -->
+<div id="screen-gameover" class="screen">
+  <div class="gameover-box">
+    <h1 class="winner-text" id="winner-text">🏆 Player Wins!</h1>
+    <div id="final-scoreboard" class="scoreboard"></div>
+  </div>
+</div>
+
+<!-- KICKED -->
+<div id="screen-kicked" class="screen">
+  <div class="kicked-box">
+    <h2>You've been removed from the game.</h2>
+  </div>
+</div>
+
+<!-- HOST DISCONNECTED -->
+<div id="screen-hostdc" class="screen">
+  <div class="kicked-box">
+    <h2>Host has disconnected.</h2>
+    <p>The game has ended.</p>
+  </div>
+</div>
+
+<!-- RECONNECT -->
+<div id="screen-reconnect" class="screen">
+  <div class="kicked-box">
+    <h2>🔌 Connection Lost</h2>
+    <p>Attempting to reconnect...</p>
+    <p id="reconnect-reason" class="reconnect-reason"></p>
+    <button id="reconnect-btn" class="btn btn-primary">Reconnect</button>
+    <div id="reconnect-error" class="error-msg"></div>
+  </div>
+</div>
+
+<!-- PLAYBACK WAITING -->
+<div id="screen-playback-wait" class="screen">
+  <div class="waiting-box">
+    <h2>Playback in progress</h2>
+    <p>Waiting for host to finish playback...</p>
+    <div class="spinner"></div>
+  </div>
+</div>
+
+<!-- AUDIENCE LEAVE — global so it is reachable from any screen, not just the lobby -->
+<div id="audience-leave-wrap" style="display:none">
+  <button id="leave-audience-btn" class="btn btn-sm audience-leave-btn">👁 Leave as Audience</button>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/emoji.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

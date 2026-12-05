@@ -1,0 +1,9 @@
+1
+00:00:00,000 --> 00:00:03,040
+Turbotard: Let's see how it goes.
+
+2
+00:00:12,080 --> 00:00:14,210
+[male_dub]
+
+# METADATA: Dub Editor CC 3.0.0

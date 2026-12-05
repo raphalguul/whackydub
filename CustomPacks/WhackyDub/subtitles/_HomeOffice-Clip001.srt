@@ -1,0 +1,9 @@
+1
+00:00:03,128 --> 00:00:04,940
+Jack: Hey Jill, are you feeling alright?
+
+2
+00:00:05,541 --> 00:00:07,325
+Jill: [female_dub]
+
+# METADATA: Dub Editor CC 3.0.0

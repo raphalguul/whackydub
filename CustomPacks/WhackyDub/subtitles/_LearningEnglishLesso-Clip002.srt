@@ -1,0 +1,13 @@
+1
+00:00:00,000 --> 00:00:01,439
+Stew Pido: Thanks for watching this video.
+
+2
+00:00:01,439 --> 00:00:02,157
+If you have any questions...
+
+3
+00:00:02,193 --> 00:00:04,405
+[male_dub]
+
+# METADATA: Dub Editor CC 3.0.0

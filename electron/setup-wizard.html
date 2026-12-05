@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whacky Dub — Setup</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; height: 100vh; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .wizard { width: 100%; padding: 0 75px; max-height: 600px; overflow-y: auto; }
+  .step { display: none; }
+  .step.active { display: block; }
+  h1 { font-size: 1.6rem; margin-bottom: 8px; }
+  h2 { font-size: 1.2rem; margin-bottom: 12px; color: #aaa; }
+  p { margin-bottom: 12px; line-height: 1.5; color: #ccc; }
+  .status { padding: 10px 14px; border-radius: 6px; margin: 10px 0; font-size: 0.9rem; }
+  .status.found { background: #1a3a1a; border: 1px solid #2d5a2d; color: #8f8; }
+  .status.not-found { background: #3a1a1a; border: 1px solid #5a2d2d; color: #f88; }
+  .status.info { background: #1a1a3a; border: 1px solid #2d2d5a; color: #88f; }
+  .status.warn { background: #3a3a1a; border: 1px solid #5a5a2d; color: #ff8; }
+  .btn { padding: 10px 24px; border: none; border-radius: 6px; cursor: pointer; font-size: 0.95rem; font-weight: 600; transition: background 0.2s; }
+  .btn-primary { background: #4a6fa5; color: white; }
+  .btn-primary:hover { background: #5a8fc5; }
+  .btn-secondary { background: #333; color: #ccc; }
+  .btn-secondary:hover { background: #444; }
+  .btn-skip { background: none; color: #888; border: 1px solid #555; }
+  .btn-skip:hover { color: #aaa; border-color: #777; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { padding: 6px 14px; font-size: 0.85rem; }
+  .actions { display: flex; gap: 10px; margin-top: 20px; justify-content: space-between; }
+  .actions-right { display: flex; gap: 10px; }
+  .input { width: 100%; padding: 10px 14px; background: #222; border: 1px solid #444; border-radius: 6px; color: #eee; font-size: 0.95rem; margin: 8px 0; }
+  .input:focus { outline: none; border-color: #4a6fa5; }
+  .hint { font-size: 0.8rem; color: #888; margin-top: 4px; }
+  .step-indicator { display: flex; gap: 8px; margin-bottom: 20px; }
+  .step-dot { width: 10px; height: 10px; border-radius: 50%; background: #333; }
+  .step-dot.active { background: #4a6fa5; }
+  .step-dot.done { background: #2d5a2d; }
+  .progress-bar { height: 4px; background: #333; border-radius: 2px; margin: 10px 0; overflow: hidden; }
+  .progress-fill { height: 100%; background: #4a6fa5; transition: width 0.3s; }
+  .folder-row { display: flex; gap: 8px; margin-top: 4px; }
+  .folder-row .input { margin: 0; }
+  .source-section { background: #16162a; border: 1px solid #2a2a4a; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+  .source-section h2 { font-size: 1rem; margin-bottom: 8px; color: #ccc; }
+  .source-section .hint { margin-bottom: 6px; }
+  .custom-dir-list { margin-top: 8px; }
+  .custom-dir-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #1a1a2e; border: 1px solid #333; border-radius: 6px; margin-bottom: 6px; font-size: 0.85rem; }
+  .custom-dir-item .dir-name { font-weight: 600; color: #eee; }
+  .custom-dir-item .dir-path { color: #888; font-size: 0.8rem; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .custom-dir-item .dir-remove { background: none; border: none; color: #f66; cursor: pointer; font-size: 1.1rem; padding: 0 4px; }
+  .custom-dir-item .dir-remove:hover { color: #f44; }
+  .custom-dir-empty { color: #666; font-size: 0.85rem; font-style: italic; margin-bottom: 6px; }
+  a { color: #4a6fa5; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .warn-text { color: #ff8; font-size: 0.85rem; }
+  .section-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .model-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .model-row .name { min-width: 80px; font-size: 0.9rem; }
+  .model-row .size { color: #888; font-size: 0.8rem; min-width: 60px; }
+  .model-row .status-icon { font-size: 0.85rem; min-width: 20px; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { background: #1a1a2e; }
+  ::-webkit-scrollbar-thumb { background: #4a6fa5; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #5a8fc5; }
+</style>
+</head>
+<body>
+
+<div class="wizard">
+  <!-- Step 1: Welcome -->
+  <div id="step-1" class="step active">
+    <div class="step-indicator">
+      <div class="step-dot active"></div><div class="step-dot"></div><div class="step-dot"></div><div class="step-dot"></div>
+    </div>
+    <h1>Welcome to Whacky Dub</h1>
+    <p>Let's get things set up. This will only take a minute.</p>
+    <p style="color:#888;font-size:0.85rem">You can change any of these settings later.</p>
+    <div class="actions">
+      <div></div>
+      <div class="actions-right">
+        <button class="btn btn-skip" onclick="skipSetup()">Skip All</button>
+        <button class="btn btn-primary" onclick="goToStep(2)">Get Started</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Content Sources -->
+  <div id="step-2" class="step">
+    <div class="step-indicator">
+      <div class="step-dot done"></div><div class="step-dot active"></div><div class="step-dot"></div><div class="step-dot"></div>
+    </div>
+    <h1>Content Sources</h1>
+    <p>Choose where Whacky Dub finds clip packs. You can add more sources later.</p>
+
+    <!-- Workshop -->
+    <div class="source-section">
+      <h2>Steam Workshop</h2>
+      <p class="hint" style="font-size:0.82rem;color:#aaa">Clip packs subscribed to via the Steam Workshop.</p>
+      <div id="steam-status" class="status info">Detecting Steam installation...</div>
+      <div id="steam-result" style="display:none">
+        <div id="steam-found" class="status found" style="display:none"></div>
+        <div id="steam-not-found" class="status not-found" style="display:none">
+          Workshop content not found automatically.
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <label style="font-size:0.82rem;color:#aaa">Workshop Content Folder:</label>
+        <div class="folder-row">
+          <input id="workshop-path" class="input" type="text" placeholder="Auto-detected or browse..." readonly>
+          <button class="btn btn-secondary" onclick="browseWorkshopPath()" style="white-space:nowrap">Browse</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Base Game -->
+    <div class="source-section">
+      <h2>What the Dub Base Game</h2>
+      <p class="hint" style="font-size:0.82rem;color:#aaa">The built-in clip packs that ship with the game.</p>
+      <div id="wtd-status" class="status info">Detecting WTD installation...</div>
+      <div id="wtd-result" style="display:none">
+        <div id="wtd-found" class="status found" style="display:none"></div>
+        <div id="wtd-not-found" class="status not-found" style="display:none">
+          WTD installation not found automatically.
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <label style="font-size:0.82rem;color:#aaa">WTD StreamingAssets Folder:</label>
+        <div class="folder-row">
+          <input id="wtd-install-path" class="input" type="text" placeholder="Auto-detected or browse..." readonly>
+          <button class="btn btn-secondary" onclick="browseWTDInstallPath()" style="white-space:nowrap">Browse</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Directories -->
+    <div class="source-section">
+      <h2>Custom Directories</h2>
+      <p class="hint" style="font-size:0.82rem;color:#aaa">Point to folders containing clip packs. Each can be a pack folder (with videoclips/subtitles) or a parent folder containing multiple pack folders.</p>
+      <div id="custom-dir-list" class="custom-dir-list">
+        <div id="custom-dir-empty" class="custom-dir-empty">No custom directories added.</div>
+      </div>
+      <button class="btn btn-secondary" onclick="addCustomDir()" style="margin-top:6px;font-size:0.85rem">+ Add Directory</button>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-skip" onclick="skipSetup()">Skip</button>
+      <div class="actions-right">
+        <button class="btn btn-secondary" onclick="goToStep(3)">Skip for Now</button>
+        <button class="btn btn-primary" onclick="goToStep(3)">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Binaries -->
+  <div id="step-3" class="step">
+    <div class="step-indicator">
+      <div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot active"></div><div class="step-dot"></div>
+    </div>
+    <h1>Required Tools</h1>
+
+    <h2 style="margin-top:16px">ffmpeg <span style="font-size:0.8rem;color:#f88">(required)</span></h2>
+    <p>Used for video processing and compression.</p>
+    <div id="ffmpeg-status" class="status info">Checking for ffmpeg...</div>
+    <div id="ffmpeg-actions" class="section-actions" style="display:none">
+      <button class="btn btn-secondary" onclick="downloadFfmpeg()">Download ffmpeg</button>
+      <button class="btn btn-secondary" onclick="browseFfmpeg()">Browse to existing file</button>
+    </div>
+    <div id="ffmpeg-progress" style="display:none">
+      <div class="progress-bar"><div id="ffmpeg-progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <p id="ffmpeg-progress-text" style="font-size:0.85rem;color:#aaa"></p>
+    </div>
+
+    <h2 style="margin-top:20px">Whisper CPU <span style="font-size:0.8rem;color:#888">(optional)</span></h2>
+    <p>Speech-to-text transcription. Required unless you download the CUDA build below.</p>
+    <div id="whisper-cpu-status" class="status info">Checking for Whisper CPU...</div>
+    <div id="whisper-cpu-actions" class="section-actions" style="display:none">
+      <button class="btn btn-secondary" onclick="downloadWhisperCpu()">Download Whisper CPU</button>
+      <button class="btn btn-secondary" onclick="browseWhisperCpuFolder()">Browse to folder</button>
+    </div>
+    <div id="whisper-cpu-progress" style="display:none">
+      <div class="progress-bar"><div id="whisper-cpu-progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <p id="whisper-cpu-progress-text" style="font-size:0.85rem;color:#aaa"></p>
+    </div>
+
+    <h2 style="margin-top:20px">Whisper CUDA/GPU <span style="font-size:0.8rem;color:#888">(optional)</span></h2>
+    <p class="warn-text">Only download if you have an NVIDIA GPU (~700MB). Replaces Whisper CPU with GPU-accelerated transcription (much faster).</p>
+    <div id="whisper-cuda-status" class="status info">Checking for Whisper CUDA...</div>
+    <div id="whisper-cuda-actions" class="section-actions" style="display:none">
+      <button class="btn btn-secondary" onclick="downloadWhisperCuda()">Download CUDA Build</button>
+      <button class="btn btn-secondary" onclick="browseWhisperCudaFolder()">Browse to folder</button>
+    </div>
+    <div id="whisper-cuda-progress" style="display:none">
+      <div class="progress-bar"><div id="whisper-cuda-progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <p id="whisper-cuda-progress-text" style="font-size:0.85rem;color:#aaa"></p>
+    </div>
+
+    <h2 style="margin-top:20px">Models <span style="font-size:0.8rem;color:#888">(optional)</span></h2>
+    <p>Speech recognition model files. At least one model is required for transcription.</p>
+    <div id="models-status" class="status info">Checking for models...</div>
+    <div id="models-actions" class="section-actions">
+      <button class="btn btn-secondary btn-sm" onclick="browseModelsFolder()">Browse to folder</button>
+    </div>
+    <div id="models-list" style="margin-top:8px"></div>
+    <div id="models-progress" style="display:none">
+      <div class="progress-bar"><div id="models-progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <p id="models-progress-text" style="font-size:0.85rem;color:#aaa"></p>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-skip" onclick="skipSetup()">Skip</button>
+      <div class="actions-right">
+        <button class="btn btn-primary" onclick="goToStep(4)">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 4: Network -->
+  <div id="step-4" class="step">
+    <div class="step-indicator">
+      <div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot active"></div>
+    </div>
+    <h1>Network Setup</h1>
+    <p>Players connect to your server via a public URL. Set this up now or skip for LAN-only play.</p>
+
+    <label style="font-size:0.85rem;color:#aaa;margin-top:4px;display:block">Public URL:</label>
+    <input id="public-url" class="input" type="url" placeholder="https://your-game.example.com">
+
+    <div id="lan-ips" style="margin-top:12px"></div>
+
+    <div class="actions">
+      <button class="btn btn-skip" onclick="skipSetup()">Skip</button>
+      <div class="actions-right">
+        <button class="btn btn-primary" onclick="finishSetup()">Finish Setup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const collected = {
+  workshopPath: '',
+  wtdInstallPath: '',
+  customPackDirs: [],
+  ffmpegPath: '',
+  whisperCpuDir: '',
+  whisperCudaDir: '',
+  whisperModelsDir: '',
+  transcribeEnabled: true,
+  transcribeUseCuda: false,
+  publicUrl: '',
+};
+
+let activeDownload = false;
+
+async function loadExistingSettings() {
+  try {
+    const settings = await window.electronAPI.getSettings();
+    if (settings.customPackDirs && settings.customPackDirs.length > 0) {
+      collected.customPackDirs = [...settings.customPackDirs];
+    }
+    if (settings.workshopPath) {
+      collected.workshopPath = settings.workshopPath;
+      document.getElementById('workshop-path').value = settings.workshopPath;
+    }
+    if (settings.wtdInstallPath) {
+      collected.wtdInstallPath = settings.wtdInstallPath;
+      document.getElementById('wtd-install-path').value = settings.wtdInstallPath;
+    }
+  } catch {}
+}
+loadExistingSettings();
+
+function lockAllDownloads() {
+  activeDownload = true;
+  document.querySelectorAll('.section-actions button').forEach(b => { b.disabled = true; });
+}
+
+function unlockAllDownloads() {
+  activeDownload = false;
+  document.querySelectorAll('.section-actions button').forEach(b => { b.disabled = false; });
+}
+
+function goToStep(n) {
+  document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
+  document.getElementById(`step-${n}`).classList.add('active');
+
+  if (n === 2) { detectSteamWorkshop(); detectWTDInstall(); renderCustomDirs(); }
+  if (n === 3) checkBinaries();
+  if (n === 4) loadNetworkInfo();
+}
+
+function skipSetup() {
+  window.electronAPI?.saveSettings(collected);
+  window.electronAPI?.saveSettings({ setupComplete: true });
+  window.electronAPI?.notifySetupSkip();
+}
+
+function finishSetup() {
+  collected.publicUrl = document.getElementById('public-url').value.trim();
+
+  // Determine transcription settings based on what was configured
+  const hasWhisper = !!(collected.whisperCpuDir || collected.whisperCudaDir);
+  const hasModels = !!collected.whisperModelsDir;
+  collected.transcribeEnabled = hasWhisper && hasModels;
+  collected.transcribeUseCuda = !!collected.whisperCudaDir;
+
+  window.electronAPI?.saveSettings(collected);
+  window.electronAPI?.saveSettings({ setupComplete: true });
+  window.electronAPI?.notifySetupComplete(collected);
+}
+
+// ── Steam Detection ──────────────────────────────────────
+
+async function detectSteamWorkshop() {
+  const statusEl = document.getElementById('steam-status');
+  const resultEl = document.getElementById('steam-result');
+  const foundEl = document.getElementById('steam-found');
+  const notFoundEl = document.getElementById('steam-not-found');
+  const pathInput = document.getElementById('workshop-path');
+
+  try {
+    const result = await window.electronAPI.detectSteamWorkshopPath();
+    resultEl.style.display = 'block';
+
+    if (result.found && result.results.length > 0) {
+      statusEl.textContent = 'Steam installation found!';
+      statusEl.className = 'status found';
+      foundEl.style.display = 'block';
+      foundEl.textContent = `Found ${result.results[0].item_count} workshop items at: ${result.results[0].path}`;
+      notFoundEl.style.display = 'none';
+      pathInput.value = result.results[0].path;
+      collected.workshopPath = result.results[0].path;
+    } else {
+      statusEl.textContent = 'Steam found but no WTD workshop content detected.';
+      statusEl.className = 'status not-found';
+      foundEl.style.display = 'none';
+      notFoundEl.style.display = 'block';
+    }
+  } catch (err) {
+    statusEl.textContent = `Detection error: ${err.message}`;
+    statusEl.className = 'status not-found';
+    resultEl.style.display = 'block';
+    notFoundEl.style.display = 'block';
+  }
+}
+
+async function browseWorkshopPath() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select Steam Workshop Content Folder',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    document.getElementById('workshop-path').value = result.filePaths[0];
+    collected.workshopPath = result.filePaths[0];
+  }
+}
+
+// ── WTD Install Detection ───────────────────────────────
+
+async function detectWTDInstall() {
+  const statusEl = document.getElementById('wtd-status');
+  const resultEl = document.getElementById('wtd-result');
+  const foundEl = document.getElementById('wtd-found');
+  const notFoundEl = document.getElementById('wtd-not-found');
+  const pathInput = document.getElementById('wtd-install-path');
+
+  try {
+    const result = await window.electronAPI.detectWTDInstallPath();
+    resultEl.style.display = 'block';
+
+    if (result.found && result.results.length > 0) {
+      statusEl.textContent = 'WTD installation found!';
+      statusEl.className = 'status found';
+      foundEl.style.display = 'block';
+      foundEl.textContent = `Found at: ${result.results[0].path}`;
+      notFoundEl.style.display = 'none';
+      pathInput.value = result.results[0].path;
+      collected.wtdInstallPath = result.results[0].path;
+    } else {
+      statusEl.textContent = 'WTD installation not found automatically.';
+      statusEl.className = 'status not-found';
+      foundEl.style.display = 'none';
+      notFoundEl.style.display = 'block';
+    }
+  } catch (err) {
+    statusEl.textContent = `Detection error: ${err.message}`;
+    statusEl.className = 'status not-found';
+    resultEl.style.display = 'block';
+    notFoundEl.style.display = 'block';
+  }
+}
+
+async function browseWTDInstallPath() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select WTD StreamingAssets Folder',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    document.getElementById('wtd-install-path').value = result.filePaths[0];
+    collected.wtdInstallPath = result.filePaths[0];
+  }
+}
+
+// ── Custom Directories ──────────────────────────────────
+
+function renderCustomDirs() {
+  const listEl = document.getElementById('custom-dir-list');
+  const emptyEl = document.getElementById('custom-dir-empty');
+
+  if (collected.customPackDirs.length === 0) {
+    listEl.innerHTML = '<div id="custom-dir-empty" class="custom-dir-empty">No custom directories added.</div>';
+    return;
+  }
+
+  let html = '';
+  for (let i = 0; i < collected.customPackDirs.length; i++) {
+    const dir = collected.customPackDirs[i];
+    const name = dir.split(/[\\/]/).pop() || dir;
+    html += `<div class="custom-dir-item">
+      <span class="dir-name">${escHtml(name)}</span>
+      <span class="dir-path" title="${escHtml(dir)}">${escHtml(dir)}</span>
+      <button class="dir-remove" onclick="removeCustomDir(${i})" title="Remove">&times;</button>
+    </div>`;
+  }
+  listEl.innerHTML = html;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+async function addCustomDir() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select Clip Pack Folder',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    const dir = result.filePaths[0];
+    if (!collected.customPackDirs.includes(dir)) {
+      collected.customPackDirs.push(dir);
+      renderCustomDirs();
+    }
+  }
+}
+
+function removeCustomDir(index) {
+  collected.customPackDirs.splice(index, 1);
+  renderCustomDirs();
+}
+
+// ── Binary Checks ───────────────────────────────────────
+
+async function checkBinaries() {
+  checkFfmpeg();
+  checkWhisperCpu();
+  checkWhisperCuda();
+  checkModels();
+}
+
+async function checkFfmpeg() {
+  const statusEl = document.getElementById('ffmpeg-status');
+  const actionsEl = document.getElementById('ffmpeg-actions');
+  const status = await window.electronAPI.getBinaryStatus();
+
+  if (status.ffmpegPath) {
+    statusEl.textContent = `Found: ${status.ffmpegPath}`;
+    statusEl.className = 'status found';
+    collected.ffmpegPath = status.ffmpegPath;
+    actionsEl.style.display = 'none';
+  } else {
+    statusEl.textContent = 'ffmpeg not found';
+    statusEl.className = 'status not-found';
+    actionsEl.style.display = 'flex';
+  }
+}
+
+async function checkWhisperCpu() {
+  const statusEl = document.getElementById('whisper-cpu-status');
+  const actionsEl = document.getElementById('whisper-cpu-actions');
+  const status = await window.electronAPI.getBinaryStatus();
+
+  if (status.whisperCpuDir) {
+    const found = await window.electronAPI.validateWhisperCpuFolder(status.whisperCpuDir);
+    if (found && found.length > 0) {
+      statusEl.textContent = `Found: ${status.whisperCpuDir} (${found.join(', ')})`;
+      statusEl.className = 'status found';
+      collected.whisperCpuDir = status.whisperCpuDir;
+      actionsEl.style.display = 'none';
+      return;
+    }
+  }
+
+  statusEl.textContent = 'Whisper CPU not found (optional — transcription will be off)';
+  statusEl.className = 'status info';
+  actionsEl.style.display = 'flex';
+}
+
+async function checkWhisperCuda() {
+  const statusEl = document.getElementById('whisper-cuda-status');
+  const actionsEl = document.getElementById('whisper-cuda-actions');
+  const status = await window.electronAPI.getBinaryStatus();
+
+  if (status.whisperCudaDir) {
+    const result = await window.electronAPI.validateWhisperCudaFolder(status.whisperCudaDir);
+    if (result && result.valid) {
+      statusEl.textContent = `Found: ${status.whisperCudaDir} (${result.found.join(', ')})`;
+      statusEl.className = 'status found';
+      collected.whisperCudaDir = status.whisperCudaDir;
+      actionsEl.style.display = 'none';
+      return;
+    } else if (result) {
+      statusEl.textContent = `CUDA folder found but incomplete: ${result.cudaCheck.missing.join(', ')}`;
+      statusEl.className = 'status warn';
+      actionsEl.style.display = 'flex';
+      return;
+    }
+  }
+
+  statusEl.textContent = 'Whisper CUDA not found (optional — only for NVIDIA GPUs)';
+  statusEl.className = 'status info';
+  actionsEl.style.display = 'flex';
+}
+
+async function downloadWhisperCpu() {
+  if (activeDownload) return;
+  lockAllDownloads();
+  const statusEl = document.getElementById('whisper-cpu-status');
+  const actionsEl = document.getElementById('whisper-cpu-actions');
+  const progressEl = document.getElementById('whisper-cpu-progress');
+  const progressFill = document.getElementById('whisper-cpu-progress-fill');
+  const progressText = document.getElementById('whisper-cpu-progress-text');
+
+  statusEl.textContent = 'Downloading Whisper CPU...';
+  statusEl.className = 'status info';
+  actionsEl.style.display = 'none';
+  progressEl.style.display = 'block';
+
+  try {
+    const cpuDir = await window.electronAPI.downloadWhisperCpu((progress) => {
+      progressFill.style.width = progress.percent + '%';
+      progressText.textContent = `${progress.percent}% — ${(progress.downloaded / 1024 / 1024).toFixed(1)} MB / ${(progress.total / 1024 / 1024).toFixed(1)} MB`;
+    });
+
+    const found = await window.electronAPI.validateWhisperCpuFolder(cpuDir);
+    if (found && found.length > 0) {
+      statusEl.textContent = `Whisper CPU installed: ${cpuDir} (${found.join(', ')})`;
+      statusEl.className = 'status found';
+    } else {
+      statusEl.textContent = `Downloaded to: ${cpuDir} (files may need to be configured)`;
+      statusEl.className = 'status info';
+    }
+    progressEl.style.display = 'none';
+    collected.whisperCpuDir = cpuDir;
+  } catch (err) {
+    statusEl.textContent = `Download failed: ${err.message}`;
+    statusEl.className = 'status not-found';
+    progressEl.style.display = 'none';
+    actionsEl.style.display = 'flex';
+  }
+  unlockAllDownloads();
+}
+
+async function browseWhisperCpuFolder() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select Whisper CPU folder (containing whisper exe)',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    const statusEl = document.getElementById('whisper-cpu-status');
+    const found = await window.electronAPI.validateWhisperCpuFolder(result.filePaths[0]);
+    if (found && found.length > 0) {
+      statusEl.textContent = `Found: ${result.filePaths[0]} (${found.join(', ')})`;
+      statusEl.className = 'status found';
+      collected.whisperCpuDir = result.filePaths[0];
+    } else {
+      const scanResults = await window.electronAPI.scanFolderForBinary(
+        result.filePaths[0],
+        ['whisper.cpp.exe', 'whisper-cli.exe', 'main.exe'],
+        3
+      );
+      if (scanResults.length >= 1) {
+        const dir = scanResults[0].fullPath.substring(0, scanResults[0].fullPath.lastIndexOf('\\'));
+        statusEl.textContent = `Found: ${scanResults[0].name} in ${dir}`;
+        statusEl.className = 'status found';
+        collected.whisperCpuDir = dir;
+      } else {
+        statusEl.textContent = 'No Whisper executables found in this folder or subfolders.';
+        statusEl.className = 'status not-found';
+      }
+    }
+  }
+}
+
+async function downloadWhisperCuda() {
+  if (activeDownload) return;
+  lockAllDownloads();
+  const statusEl = document.getElementById('whisper-cuda-status');
+  const actionsEl = document.getElementById('whisper-cuda-actions');
+  const progressEl = document.getElementById('whisper-cuda-progress');
+  const progressFill = document.getElementById('whisper-cuda-progress-fill');
+  const progressText = document.getElementById('whisper-cuda-progress-text');
+
+  statusEl.textContent = 'Downloading Whisper CUDA...';
+  statusEl.className = 'status info';
+  actionsEl.style.display = 'none';
+  progressEl.style.display = 'block';
+
+  try {
+    const cudaDir = await window.electronAPI.downloadWhisperCuda((progress) => {
+      progressFill.style.width = progress.percent + '%';
+      const dl = (progress.downloaded / 1024 / 1024).toFixed(1);
+      const tot = (progress.total / 1024 / 1024).toFixed(1);
+      progressText.textContent = `${progress.percent}% — ${dl} MB / ${tot} MB`;
+    });
+
+    const result = await window.electronAPI.validateWhisperCudaFolder(cudaDir);
+    if (result && result.valid) {
+      statusEl.textContent = `Whisper CUDA installed: ${cudaDir} (${result.found.join(', ')})`;
+      statusEl.className = 'status found';
+    } else {
+      statusEl.textContent = `Downloaded to: ${cudaDir} — validation incomplete`;
+      statusEl.className = 'status warn';
+    }
+    progressEl.style.display = 'none';
+    collected.whisperCudaDir = cudaDir;
+  } catch (err) {
+    statusEl.textContent = `Download failed: ${err.message}`;
+    statusEl.className = 'status not-found';
+    progressEl.style.display = 'none';
+    actionsEl.style.display = 'flex';
+  }
+  unlockAllDownloads();
+}
+
+async function browseWhisperCudaFolder() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select Whisper CUDA folder (containing whisper exe + CUDA DLLs)',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    const statusEl = document.getElementById('whisper-cuda-status');
+    const validation = await window.electronAPI.validateWhisperCudaFolder(result.filePaths[0]);
+    if (validation && validation.valid) {
+      statusEl.textContent = `Found: ${result.filePaths[0]} (${validation.found.join(', ')})`;
+      statusEl.className = 'status found';
+      collected.whisperCudaDir = result.filePaths[0];
+    } else if (validation) {
+      statusEl.textContent = `Folder found but missing DLLs: ${validation.cudaCheck.missing.join(', ')}`;
+      statusEl.className = 'status warn';
+    } else {
+      const scanResults = await window.electronAPI.scanFolderForBinary(
+        result.filePaths[0],
+        ['whisper.cpp.cuda.exe', 'whisper-cli.exe'],
+        3
+      );
+      if (scanResults.length >= 1) {
+        const dir = scanResults[0].fullPath.substring(0, scanResults[0].fullPath.lastIndexOf('\\'));
+        const cudaCheck = await window.electronAPI.checkCudaAvailable?.();
+        statusEl.textContent = `Found: ${scanResults[0].name} in ${dir}`;
+        statusEl.className = 'status info';
+        collected.whisperCudaDir = dir;
+      } else {
+        statusEl.textContent = 'No Whisper CUDA executables found in this folder or subfolders.';
+        statusEl.className = 'status not-found';
+      }
+    }
+  }
+}
+
+async function browseFfmpeg() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select ffmpeg.exe',
+    filters: [{ name: 'Executables', extensions: ['exe'] }],
+    properties: ['openFile'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    const validation = await window.electronAPI.validateBinary('ffmpeg', result.filePaths[0]);
+    const statusEl = document.getElementById('ffmpeg-status');
+    if (validation.valid) {
+      statusEl.textContent = `Valid: ${result.filePaths[0]} (version: ${validation.version})`;
+      statusEl.className = 'status found';
+      collected.ffmpegPath = result.filePaths[0];
+    } else {
+      statusEl.textContent = 'This does not appear to be ffmpeg.';
+      statusEl.className = 'status not-found';
+    }
+  }
+}
+
+async function downloadFfmpeg() {
+  if (activeDownload) return;
+  lockAllDownloads();
+  const statusEl = document.getElementById('ffmpeg-status');
+  const actionsEl = document.getElementById('ffmpeg-actions');
+  const progressEl = document.getElementById('ffmpeg-progress');
+  const progressFill = document.getElementById('ffmpeg-progress-fill');
+  const progressText = document.getElementById('ffmpeg-progress-text');
+
+  statusEl.textContent = 'Downloading ffmpeg...';
+  statusEl.className = 'status info';
+  actionsEl.style.display = 'none';
+  progressEl.style.display = 'block';
+
+  try {
+    const ffmpegPath = await window.electronAPI.downloadFfmpeg((progress) => {
+      progressFill.style.width = progress.percent + '%';
+      progressText.textContent = `${progress.percent}% — ${(progress.downloaded / 1024 / 1024).toFixed(1)} MB / ${(progress.total / 1024 / 1024).toFixed(1)} MB`;
+    });
+
+    statusEl.textContent = `ffmpeg installed: ${ffmpegPath}`;
+    statusEl.className = 'status found';
+    progressEl.style.display = 'none';
+    collected.ffmpegPath = ffmpegPath;
+  } catch (err) {
+    statusEl.textContent = `Download failed: ${err.message}`;
+    statusEl.className = 'status not-found';
+    progressEl.style.display = 'none';
+    actionsEl.style.display = 'flex';
+  }
+  unlockAllDownloads();
+}
+
+// ── Model Files ─────────────────────────────────────────
+
+const MODEL_DEFS = [
+  { key: 'tiny',   name: 'Tiny',   size: '30 MB',  file: 'ggml-tiny-q5_1.bin' },
+  { key: 'base',   name: 'Base',   size: '57 MB',  file: 'ggml-base-q5_1.bin' },
+  { key: 'small',  name: 'Small',  size: '181 MB', file: 'ggml-small-q5_1.bin' },
+  { key: 'medium', name: 'Medium', size: '514 MB', file: 'ggml-medium-q5_0.bin' },
+  { key: 'large',  name: 'Large',  size: '1 GB',   file: 'ggml-large-v3-q5_0.bin' },
+];
+
+async function checkModels() {
+  const statusEl = document.getElementById('models-status');
+  const listEl = document.getElementById('models-list');
+  const status = await window.electronAPI.getBinaryStatus();
+
+  let foundModels = [];
+  const modelsDir = status.whisperModelsDir || collected.whisperModelsDir;
+  if (modelsDir) {
+    const validation = await window.electronAPI.validateModelFolder(modelsDir);
+    if (validation.valid) {
+      foundModels = validation.found;
+      collected.whisperModelsDir = modelsDir;
+    }
+  }
+
+  if (foundModels.length > 0) {
+    statusEl.textContent = `Found ${foundModels.length} model(s): ${foundModels.join(', ')}`;
+    statusEl.className = 'status found';
+  } else {
+    statusEl.textContent = 'No models found (optional — transcription will be off)';
+    statusEl.className = 'status info';
+  }
+
+  // Render per-model rows
+  listEl.innerHTML = '';
+  for (const model of MODEL_DEFS) {
+    const isDownloaded = foundModels.includes(model.key);
+    const row = document.createElement('div');
+    row.className = 'model-row';
+    row.innerHTML = `
+      <span class="status-icon">${isDownloaded ? '\u2713' : ''}</span>
+      <span class="name">${model.name}</span>
+      <span class="size">${model.size}</span>
+      <button class="btn btn-secondary btn-sm" onclick="downloadModel('${model.key}', this)" ${isDownloaded ? 'disabled' : ''}>
+        ${isDownloaded ? 'Downloaded' : 'Download'}
+      </button>
+    `;
+    listEl.appendChild(row);
+  }
+}
+
+async function downloadModel(modelName, btnEl) {
+  if (activeDownload) return;
+  lockAllDownloads();
+  const progressEl = document.getElementById('models-progress');
+  const progressFill = document.getElementById('models-progress-fill');
+  const progressText = document.getElementById('models-progress-text');
+  const statusEl = document.getElementById('models-status');
+
+  statusEl.textContent = `Downloading ${modelName} model...`;
+  statusEl.className = 'status info';
+  progressEl.style.display = 'block';
+
+  try {
+    const modelsDir = await window.electronAPI.downloadModel(modelName, (progress) => {
+      progressFill.style.width = progress.percent + '%';
+      const dl = (progress.downloaded / 1024 / 1024).toFixed(1);
+      const tot = (progress.total / 1024 / 1024).toFixed(1);
+      progressText.textContent = `${progress.percent}% — ${dl} MB / ${tot} MB`;
+    });
+
+    collected.whisperModelsDir = modelsDir;
+    progressEl.style.display = 'none';
+
+    // Refresh the model list
+    await checkModels();
+  } catch (err) {
+    statusEl.textContent = `Download failed: ${err.message}`;
+    statusEl.className = 'status not-found';
+    progressEl.style.display = 'none';
+  }
+  unlockAllDownloads();
+}
+
+async function browseModelsFolder() {
+  const result = await window.electronAPI.showOpenDialog({
+    title: 'Select folder containing Whisper model files (.bin)',
+    properties: ['openDirectory'],
+  });
+  if (!result.canceled && result.filePaths[0]) {
+    const statusEl = document.getElementById('models-status');
+    const validation = await window.electronAPI.validateModelFolder(result.filePaths[0]);
+    if (validation.valid) {
+      statusEl.textContent = `Found ${validation.found.length} model(s): ${validation.found.join(', ')}`;
+      statusEl.className = 'status found';
+      collected.whisperModelsDir = result.filePaths[0];
+      await checkModels();
+    } else {
+      statusEl.textContent = 'No recognized model files found in this folder. Expected: ggml-*.bin';
+      statusEl.className = 'status not-found';
+    }
+  }
+}
+
+// ── Network Info ─────────────────────────────────────────
+
+async function loadNetworkInfo() {
+  const ips = await window.electronAPI.getLanIPs();
+  const container = document.getElementById('lan-ips');
+  if (ips.length > 0) {
+    let html = '<p style="font-size:0.85rem;color:#aaa;margin-bottom:6px">Your LAN IP addresses:</p>';
+    for (const ip of ips) {
+      html += `<div class="status info" style="font-family:monospace;cursor:pointer" onclick="navigator.clipboard.writeText('http://${ip.address}:3000/player/')">${ip.name}: ${ip.address} (click to copy player link)</div>`;
+    }
+    container.innerHTML = html;
+  }
+
+  const settings = await window.electronAPI.getSettings();
+  if (settings.publicUrl) {
+    document.getElementById('public-url').value = settings.publicUrl;
+  }
+}
+</script>
+
+</body>
+</html>

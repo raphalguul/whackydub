@@ -1,0 +1,57 @@
+appId: com.whacky-dub.app
+productName: WhackyDub
+
+directories:
+  output: dist-electron
+
+files:
+  - electron/**/*
+  - game/**/*
+  - public/**/*
+  - config.js
+  - server.js
+  - transcribe.js
+  - workshop-names.json
+  - node_modules/**/*
+
+# NOTE: .env is deliberately NOT bundled. It holds the developer's Steam API key
+# and is only needed by scripts/fetch-workshop-items.js ? the server reads the
+# pre-generated workshop-names.json instead, and resolves unknown pack names by
+# scraping the public Steam Community page (no key required).
+#
+# Music / Sound Effects / the bundled WhackyDub pack / the 3 example emojis are
+# staged under resources/defaults/ (extraResources) and copied into the install
+# dir by the NSIS customInstall macro. This lets the installer offer an
+# "overwrite modified files" toggle (default: off) so a user's customized files
+# are never silently replaced on update. See build/installer.nsh.
+extraResources:
+  - from: "Music"
+    to: "defaults/Music"
+  - from: "Sound Effects"
+    to: "defaults/Sound Effects"
+  - from: "CustomPacks/WhackyDub"
+    to: "defaults/CustomPacks/WhackyDub"
+  - from: "CustomEmojis/guidelines.md"
+    to: "defaults/CustomEmojis/guidelines.md"
+  - from: "CustomEmojis/SECRET_boi.png"
+    to: "defaults/CustomEmojis/SECRET_boi.png"
+  - from: "CustomEmojis/WhackyHub.png"
+    to: "defaults/CustomEmojis/WhackyHub.png"
+
+asar: true
+asarUnpack:
+  - "**/node_modules/sharp/**/*"
+  - "**/node_modules/@img/**/*"
+
+win:
+  icon: electron/icon.ico
+  target:
+    target: nsis
+    arch: x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  include: installer.nsh
+  artifactName: "${productName}-Setup-${version}.${ext}"

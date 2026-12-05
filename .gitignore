@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist-electron/
+
+# Runtime data / caches
+cache/
+recordings/
+exports/
+logs/
+debug/
+.wrangler/
+clip-play-history.json
+**/.normalized.json
+
+# Persistent user content (drop-in clip packs are user content, not source).
+# Music/ and Sound Effects/ ARE tracked — they ship with the release.
+# Only the bundled WhackyDub pack is tracked; every other CustomPacks/* entry is
+# the user's own content. (Use CustomPacks/* not CustomPacks/ so the negation works.)
+CustomPacks/*
+!CustomPacks/WhackyDub/
+
+# Custom emoji drop folder is user content too, except the example files the
+# installer ships. Note `CustomEmojis/*` (not `CustomEmojis/`): git cannot
+# re-include a file whose parent directory is fully excluded.
+CustomEmojis/*
+!CustomEmojis/guidelines.md
+!CustomEmojis/SECRET_boi.png
+!CustomEmojis/WhackyHub.png
+
+# Local agent / developer scratch — never published
+.opencode/
+scripts/UI_AUDIT.md
+scripts/ui-audit-snippet.js
+
+# Internal docs: kept on disk for the developer, never published
+AGENTS.md
+VALIDATION.md
+KNOWN_ISSUES.md
+
+# Secrets / machine-specific config
+.env
+cloudflare-config.json

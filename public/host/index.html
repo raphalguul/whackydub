@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whacky Dub — Host</title>
+<link rel="stylesheet" href="host.css">
+</head>
+<body>
+
+<!-- CREATE / SETUP -->
+<div id="screen-create" class="screen active">
+  <div class="create-box">
+    <h1 class="logo">🎬 Whacky Dub</h1>
+    <p class="subtitle">Host Dashboard</p>
+    <button id="create-btn" class="btn btn-primary">Create Game</button>
+    <input id="public-host-name" class="input" type="text" placeholder="Public Host Name (optional)" maxlength="20" minlength="3" autocomplete="off">
+    <div id="public-name-status" class="hint" style="margin-top:4px;font-size:0.8rem;height:1.2em"></div>
+    <p class="hint" style="margin-top:4px;font-size:0.8rem;color:var(--text-dim)">Fill in to list your game publicly for others to find</p>
+
+    <!-- Network Settings -->
+    <div id="network-settings-section" style="margin-top:16px;text-align:left">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <h3 style="margin:0;font-size:0.95rem">Network Settings</h3>
+        <button id="network-toggle-btn" class="btn btn-sm btn-secondary">Configure</button>
+      </div>
+      <div id="network-settings-panel" style="display:none">
+        <div id="network-status" style="font-size:0.85rem;color:var(--text-dim);margin-bottom:8px">
+          Set a public URL so remote players can connect to your game.
+        </div>
+        <input id="network-public-url" class="input" type="url" placeholder="https://your-game.example.com" autocomplete="off" style="font-size:0.85rem">
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button id="network-save-url" class="btn btn-sm btn-secondary">Save URL</button>
+          <button id="network-copy-link" class="btn btn-sm btn-secondary" style="display:none">Copy Player Link</button>
+        </div>
+        <div id="network-player-link" style="margin-top:8px;font-family:monospace;font-size:0.8rem;color:#4a6fa5;display:none;cursor:pointer"></div>
+        <div id="network-lan-ips" style="margin-top:10px"></div>
+      </div>
+    </div>
+
+    <!-- Update Check -->
+    <div id="update-section" style="margin-top:16px;text-align:center">
+      <button id="check-update-btn" class="btn btn-sm btn-secondary" style="font-size:0.8rem">Check for Updates</button>
+      <div id="update-status" style="margin-top:6px;font-size:0.8rem;color:var(--text-dim)"></div>
+    </div>
+
+    <!-- Setup Wizard Re-run -->
+    <div id="setup-rerun-section" style="margin-top:10px;text-align:center">
+      <button id="rerun-setup-btn" class="btn btn-sm btn-secondary" style="font-size:0.8rem">Run Setup Wizard</button>
+      <div id="setup-rerun-status" style="margin-top:6px;font-size:0.8rem;color:var(--text-dim)"></div>
+    </div>
+
+    <div id="create-error" class="error-msg"></div>
+  </div>
+</div>
+
+<!-- LOBBY -->
+<div id="screen-lobby" class="screen">
+  <div class="lobby-grid">
+    <div class="lobby-left">
+      <div class="room-code-box">
+        <div class="room-label">Room Code</div>
+        <div id="room-code-display" class="room-code">----</div>
+      </div>
+      <div class="settings-panel">
+        <h3>Settings</h3>
+        <div class="setting-row">
+          <label>Rounds</label>
+          <input id="set-rounds" type="number" min="1" max="10" value="6">
+        </div>
+        <div class="setting-row toggle-row">
+          <label>Same Video Mode</label>
+          <label class="toggle"><input id="set-same-video-mode" type="checkbox"><span class="slider"></span></label>
+        </div>
+        <button id="more-settings-btn" class="btn btn-sm btn-secondary" style="margin-top:8px">More Settings...</button>
+      </div>
+    </div>
+    <div class="lobby-right">
+      <h3>Players (<span id="player-count">0</span>/10)</h3>
+  <div id="lobby-players" class="lobby-players">
+    <div class="player-slot empty" data-slot="0"><span class="slot-num">1</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="1"><span class="slot-num">2</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="2"><span class="slot-num">3</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="3"><span class="slot-num">4</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="4"><span class="slot-num">5</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="5"><span class="slot-num">6</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="6"><span class="slot-num">7</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="7"><span class="slot-num">8</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="8"><span class="slot-num">9</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+    <div class="player-slot empty" data-slot="9"><span class="slot-num">10</span><span class="slot-emoji"></span><span class="slot-name"></span><span class="slot-status"></span><span class="slot-packs"></span></div>
+  </div>
+      <div id="lobby-audience" class="lobby-audience" style="display:none">
+        <h4>Audience (<span id="audience-count">0</span>)</h4>
+        <div id="audience-list" class="audience-list"></div>
+      </div>
+      <div id="kicked-section" class="kicked-section" style="display:none">
+        <button id="kicked-toggle" class="btn-link">0 kicked players ▸</button>
+        <div id="kicked-list" class="kicked-list" style="display:none"></div>
+      </div>
+      <button id="start-game-btn" class="btn btn-primary" disabled>Start Game</button>
+      <div id="start-error" class="error-msg"></div>
+    </div>
+    <div class="pack-select full-width">
+      <h3>Clip Packs</h3>
+      <p class="hint" id="pack-count"></p>
+      <p class="hint" id="clip-budget"></p>
+      <div class="pack-actions">
+        <button id="packs-select-all" class="btn btn-sm btn-secondary">Select All</button>
+        <button id="packs-deselect-all" class="btn btn-sm btn-secondary">Deselect All</button>
+        <div class="pack-preset-wrap">
+          <button id="packs-presets-btn" class="btn btn-sm btn-secondary">Saved Selections ▾</button>
+          <div id="pack-preset-menu" class="pack-preset-menu hidden">
+            <div id="pack-preset-list" class="pack-preset-list"></div>
+            <div class="pack-preset-new">
+              <input type="text" id="pack-preset-name" placeholder="Selection name..." autocomplete="off">
+              <button id="pack-preset-save" class="btn btn-sm btn-secondary">Save Current</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <input id="pack-filter" type="text" class="pack-filter-input" placeholder="Filter packs..." autocomplete="off">
+      <div id="pack-list" class="pack-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- GAME RUNNING -->
+<div id="screen-game" class="screen">
+  <div class="game-box">
+    <div class="game-header">
+      <div class="game-room-code" id="game-room-code"></div>
+      <div class="game-timer" id="game-timer">--</div>
+    </div>
+    <div id="game-players" class="game-players"></div>
+    <div id="game-audience" class="game-audience" style="display:none">
+      <h4>Audience</h4>
+      <div id="game-audience-list"></div>
+    </div>
+    <div class="game-controls" id="game-controls">
+      <button id="replay-clips-btn" class="btn btn-secondary" style="display:none">🎬 Replay Clips</button>
+      <button id="end-voting-btn" class="btn btn-warning" style="display:none">End Voting</button>
+      <button id="end-game-btn" class="btn btn-danger" style="display:none">End Game</button>
+    </div>
+    <!-- Host Playback Section (Same Video Mode) -->
+    <div id="host-playback-section">
+      <div class="host-playback-video-container">
+        <video id="host-video" playsinline></video>
+        <div id="host-playback-subtitles" class="subtitles-overlay"></div>
+      </div>
+      <div class="playback-controls-bar" id="host-playback-controls">
+        <button id="host-playback-pause-btn" class="btn btn-warning">⏸ Pause</button>
+        <button id="host-playback-back-btn" class="btn btn-secondary" style="display:none">◀ Back</button>
+        <button id="host-playback-skip-btn" class="btn btn-secondary">⏭ Skip</button>
+        <button id="host-playback-replay-btn" class="btn btn-secondary">🔄 Replay</button>
+        <button id="host-start-dub-btn" class="btn btn-primary" style="display:none">Start Dub Phase</button>
+        <input type="range" id="host-playback-progress" min="0" max="100" value="0">
+        <input type="range" id="host-playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Master Volume (0–2x)">
+        <input type="range" id="host-recording-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Recording Volume (0–2x)">
+        <label class="volume-label" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;color:var(--text-dim);margin-left:8px">
+          <input type="checkbox" id="host-game-boost" checked> +6dB Boost
+        </label>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- PLAYBACK (full screen) -->
+<div id="screen-playback" class="screen">
+  <div class="playback-box">
+    <div class="playback-header">
+      <span id="playback-player-name" class="playback-name"></span>
+    </div>
+    <div id="playback-voting-status" class="playback-voting-status" style="display:none">
+      <span class="playback-voting-phase" id="playback-voting-phase">🗳 Voting Phase</span>
+      <span class="playback-voting-timer" id="playback-voting-timer"></span>
+      <span class="playback-voting-tally" id="playback-voting-tally"></span>
+      <button id="playback-end-game-btn" class="btn btn-sm btn-danger">End Game</button>
+    </div>
+    <div class="playback-video-container">
+      <video id="playback-video" playsinline></video>
+      <div id="playback-countdown" class="playback-countdown" style="display:none">
+        <span id="playback-countdown-number">3</span>
+      </div>
+      <div id="playback-subtitles" class="subtitles-overlay"></div>
+    </div>
+    <div class="playback-controls-bar" id="recording-playback-controls">
+      <button id="playback-back-btn" class="btn btn-secondary" style="display:none">◀ Back</button>
+      <button id="playback-skip-btn" class="btn btn-secondary">⏭ Skip</button>
+      <button id="playback-pause-btn" class="btn btn-warning">⏸ Pause</button>
+      <button id="playback-replay-btn" class="btn btn-secondary">🔄 Replay</button>
+      <button id="playback-export-btn" class="btn btn-secondary" style="display:none" title="Save current submission as MP4">💾 Save</button>
+      <button id="playback-back-to-voting-btn" class="btn btn-secondary" style="display:none">↩ Back to Voting</button>
+      <button id="playback-end-voting-btn" class="btn btn-warning" style="display:none">🗳 End Voting</button>
+      <input type="range" id="playback-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Master Volume (0–2x)">
+      <input type="range" id="recording-volume" class="playback-volume-slider" min="0" max="2" step="0.1" value="1" title="Recording Volume (0–2x)">
+      <label class="volume-label" style="display:flex;align-items:center;gap:4px;font-size:0.75rem;color:var(--text-dim);margin-left:8px">
+        <input type="checkbox" id="game-boost" checked> +6dB Boost
+      </label>
+    </div>
+    <div class="playback-progress" id="playback-progress"></div>
+  </div>
+</div>
+
+<!-- RESULTS -->
+<div id="screen-results" class="screen">
+  <div class="results-box-wide">
+    <div class="results-header">
+      <div class="room-badge" id="results-room-code"></div>
+      <div class="round-badge" id="results-round-host">Round X Results</div>
+    </div>
+    <div class="results-main">
+      <div id="results-content-host" class="results-content-host"></div>
+      <div id="scoreboard-host" class="scoreboard"></div>
+    </div>
+    <div class="results-actions">
+      <span id="next-round-countdown" class="next-round-timer" style="display:none"></span>
+      <button id="pause-countdown-btn" class="btn btn-sm btn-warning" style="display:none">⏸</button>
+      <button id="next-round-btn" class="btn btn-primary">Next Round →</button>
+      <button id="end-game-results-btn" class="btn btn-danger">End Game</button>
+    </div>
+  </div>
+</div>
+
+<!-- MORE SETTINGS (modal overlay) -->
+<div id="more-settings-overlay" class="overlay" style="display:none">
+  <div class="overlay-content more-settings-content">
+    <div class="picker-header">
+      <h2>Settings</h2>
+      <div style="display:flex;gap:8px;align-items:center">
+      <button id="restore-defaults-btn" class="btn btn-sm btn-secondary">Restore Defaults</button>
+      <button id="more-settings-close" class="btn btn-ghost">✕ Close</button>
+      </div>
+    </div>
+    <div class="more-settings-scroll">
+    <div class="settings-divider">Music</div>
+    <div class="setting-row toggle-row">
+      <label>Play background music</label>
+      <label class="toggle"><input id="set-play-music" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row toggle-row">
+      <label>Music during dub phase</label>
+      <label class="toggle"><input id="set-dub-music" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <label>Music volume</label>
+      <input id="set-music-volume" type="range" class="playback-volume-slider" min="0" max="2" step="0.1" value="1">
+    </div>
+    <div class="setting-row">
+      <label>Music volume during recording</label>
+      <input id="set-dub-music-volume" type="range" class="playback-volume-slider" min="0" max="2" step="0.1" value="1">
+    </div>
+    <div class="setting-row pre-game-only">
+      <label>Min Dub Length (ms)</label>
+      <input id="set-dub-min" type="number" min="0" max="10000" value="500">
+    </div>
+    <div class="setting-row pre-game-only">
+      <label>Record Timer (s) <span class="setting-hint">0 = wait for all</span></label>
+      <input id="set-record-timer" type="number" min="0" max="120" value="80">
+    </div>
+    <div class="setting-row pre-game-only">
+      <label>Vote Timer (s)</label>
+      <input id="set-vote-timer" type="number" min="0" max="120" value="30">
+    </div>
+    <div class="setting-row pre-game-only">
+      <label>Preferred Clip Length (s) <span class="hint-text">0=disabled</span></label>
+      <input id="set-pref-length" type="number" min="0" max="120" value="0">
+    </div>
+    <div class="settings-divider pre-game-only">Clip Selection</div>
+    <div class="setting-row toggle-row pre-game-only">
+      <label>Avoid repeating played clips <span class="setting-hint">Tracks every clip played across games/restarts. Turning off still records plays.</span></label>
+      <label class="toggle"><input id="set-avoid-clip-repetition" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row toggle-row">
+      <label>Live Tally</label>
+      <label class="toggle"><input id="set-live" type="checkbox"><span class="slider"></span></label>
+    </div>
+    <div class="settings-divider pre-game-only">Same Video Mode</div>
+    <div class="setting-row pre-game-only">
+      <label>Video Replay Count</label>
+      <input id="set-video-replay-count" type="number" min="1" max="5" value="2">
+    </div>
+    <div class="settings-divider">Audience</div>
+    <div class="setting-row toggle-row">
+      <label>Wait for Audience Votes</label>
+      <label class="toggle"><input id="set-wait-audience-votes" type="checkbox"><span class="slider"></span></label>
+    </div>
+    <div class="setting-row toggle-row">
+      <label>Audience Award SFX</label>
+      <label class="toggle"><input id="set-audience-sfx" type="checkbox"><span class="slider"></span></label>
+    </div>
+    <div class="settings-divider">Transcription</div>
+    <div class="setting-row toggle-row">
+      <label>Enable Transcription</label>
+      <label class="toggle"><input id="set-transcribe" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <label>Model</label>
+      <select id="set-transcribe-model">
+        <option value="tiny">Tiny</option>
+        <option value="base">Base</option>
+        <option value="small">Small</option>
+        <option value="medium">Medium</option>
+        <option value="large" selected>Large</option>
+      </select>
+    </div>
+    <div class="setting-row toggle-row">
+      <label>CUDA Acceleration</label>
+      <label class="toggle"><input id="set-transcribe-cuda" type="checkbox"><span class="slider"></span></label>
+    </div>
+    <div id="cuda-warning" class="hint" style="display:none; margin-top:4px; margin-bottom:4px;">
+      CUDA files not found. <a href="#" id="cuda-setup-link" style="color:#4a6fa5">Open Setup Wizard</a>
+    </div>
+    <div class="settings-divider">Video Compression</div>
+    <div class="setting-row toggle-row">
+      <label>Enable Compression</label>
+      <label class="toggle"><input id="set-compress-enabled" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <label>Preset</label>
+      <select id="set-compress-preset">
+        <option value="ultrafast">Ultrafast (largest)</option>
+        <option value="superfast">Superfast</option>
+        <option value="veryfast">Very Fast</option>
+        <option value="faster">Faster</option>
+        <option value="fast">Fast (balanced)</option>
+        <option value="medium">Medium</option>
+        <option value="slow" selected>Slow</option>
+        <option value="slower">Slower</option>
+        <option value="veryslow">Very Slow (smallest)</option>
+      </select>
+    </div>
+    <div class="setting-row">
+      <label>Retry Preset</label>
+      <select id="set-compress-retry-preset">
+        <option value="ultrafast">Ultrafast</option>
+        <option value="superfast">Superfast</option>
+        <option value="veryfast">Very Fast</option>
+        <option value="faster">Faster</option>
+        <option value="fast">Fast</option>
+        <option value="medium" selected>Medium</option>
+        <option value="slow">Slow</option>
+        <option value="slower">Slower</option>
+        <option value="veryslow">Very Slow</option>
+      </select>
+    </div>
+    <div class="setting-row">
+      <label>Max Concurrent</label>
+      <input id="set-compress-concurrent" type="number" min="1" max="4" value="2">
+    </div>
+    <div class="setting-row toggle-row">
+      <label>Delete Cache on Shutdown</label>
+      <label class="toggle"><input id="set-delete-cache-on-shutdown" type="checkbox"><span class="slider"></span></label>
+    </div>
+    <div class="settings-divider pre-game-only">Audio Processing</div>
+    <div class="setting-row toggle-row pre-game-only">
+      <label>Enable Audio Normalization</label>
+      <label class="toggle"><input id="set-audio-normalize" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    <div class="setting-row pre-game-only">
+      <label>Target Loudness (LUFS)</label>
+      <input id="set-audio-target-lufs" type="number" min="-30" max="-5" step="0.5" value="-20">
+    </div>
+    <div class="settings-divider">Saved Clips</div>
+    <div class="setting-row toggle-row">
+      <label>Apply playback volume/boost to saved clips</label>
+      <label class="toggle"><input id="set-apply-playback-volume" type="checkbox" checked><span class="slider"></span></label>
+    </div>
+    </div>
+  </div>
+</div>
+
+<!-- AWARDS -->
+<div id="screen-awards" class="screen">
+  <div class="gameover-box">
+    <div id="awards-container-host"></div>
+  </div>
+</div>
+
+<!-- GAME OVER -->
+<div id="screen-gameover" class="screen">
+  <div class="gameover-box">
+    <div id="winner-emoji-anim" class="winner-emoji-container"></div>
+    <h1 class="winner-text" id="winner-text-host">🏆 Winner!</h1>
+    <div id="final-scoreboard-host" class="scoreboard"></div>
+    <div style="display:flex;gap:12px;justify-content:center;margin-top:20px">
+      <button id="new-game-btn" class="btn btn-primary" style="display:none">🔄 New Game with Same Players</button>
+      <button id="back-to-lobby-btn" class="btn btn-secondary">Back to Lobby</button>
+    </div>
+  </div>
+</div>
+
+<!-- SHUTDOWN -->
+<div id="screen-shutdown" class="screen">
+  <div class="gameover-box">
+    <h1>🛑 Server Shut Down</h1>
+    <p>the game will close now</p>
+  </div>
+</div>
+
+<!-- TOP BAR - reserved for buttons -->
+  <div class="top-bar">
+    <div class="top-bar-left">
+      <span class="room-code-label">Room Code: </span>
+      <span id="top-bar-room-code"></span>
+    </div>
+    <div class="top-bar-center" id="top-bar-info">
+      <span class="game-phase" id="game-phase" style="display:none"></span>
+      <span class="game-round" id="game-round" style="display:none"></span>
+      <span id="lobby-url" class="lobby-url"></span>
+    </div>
+    <div class="shutdown-bar">
+    <button id="top-options-btn" class="btn btn-sm btn-secondary">⚙ Options</button>
+    <button id="players-btn" class="btn btn-sm btn-secondary">👥 Players</button>
+    <button id="pause-game-btn" class="btn btn-sm btn-warning" style="display:none">⏸ Pause</button>
+    <button id="reset-server-btn" class="btn btn-sm btn-secondary">↻ Reset</button>
+    <button id="shutdown-server-btn" class="btn btn-danger btn-sm">🛑 Shut Down Server</button>
+  </div>
+</div>
+
+<!-- PLAYERS MODAL -->
+<div id="players-modal" class="overlay" style="display:none">
+  <div class="overlay-content">
+    <h2>Players</h2>
+    <div id="players-modal-list"></div>
+    <button class="btn btn-secondary" onclick="document.getElementById('players-modal').style.display='none'">Close</button>
+  </div>
+</div>
+
+<!-- FLOATING PAUSE BUTTON -->
+<button id="pause-game-btn" class="btn btn-sm btn-warning pause-float-btn" style="display:none">⏸ Pause</button>
+
+<!-- PAUSED OVERLAY -->
+<div id="paused-overlay" class="paused-overlay" style="display:none">
+  <div class="paused-overlay-inner">
+    <div>⏸ PAUSED</div>
+    <button id="resume-game-btn" class="btn btn-primary resume-btn" style="margin-top:20px;font-size:1.5rem;padding:16px 40px">▶ Resume Game</button>
+  </div>
+</div>
+
+<!-- PHASE TRANSITION FADE -->
+<div id="screen-fade"></div>
+
+<!-- PAUSE REQUEST MODAL -->
+<div id="pause-request-modal" class="overlay" style="display:none">
+  <div class="overlay-content pause-request-content">
+    <h2><span id="pause-request-player-name"></span> wants to pause</h2>
+    <div class="pause-request-actions">
+      <button id="pause-request-yes" class="btn btn-warning">⏸ Pause Game</button>
+      <button id="pause-request-no" class="btn btn-secondary">Dismiss</button>
+    </div>
+  </div>
+</div>
+
+<!-- COMPRESSION MODAL -->
+<div id="compression-modal" class="overlay" style="display:none">
+  <div class="overlay-content compression-modal-content">
+    <h2>🎬 Preparing Videos for Round <span id="comp-round">1</span></h2>
+    <div class="progress-bar">
+      <div id="comp-bar" style="width: 0%"></div>
+    </div>
+    <p id="comp-status"><span id="comp-done">0</span> / <span id="comp-total">0</span> clips ready</p>
+    <div class="compression-actions">
+      <button id="comp-cancel-btn" class="btn btn-danger">Cancel</button>
+      <button id="comp-retry-btn" class="btn btn-primary" style="display:none">Retry Failed</button>
+    </div>
+  </div>
+</div>
+
+<!-- GENERIC DIALOG (see wdDialog in host.js) -->
+<div id="wd-dialog-overlay" class="overlay" style="display:none;z-index:10001">
+  <div class="overlay-content">
+    <h2 id="wd-dialog-title"></h2>
+    <p id="wd-dialog-message"></p>
+    <div class="pause-request-actions">
+      <button id="wd-dialog-ok" class="btn btn-primary">OK</button>
+      <button id="wd-dialog-cancel" class="btn btn-secondary" style="display:none">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/emoji.js"></script>
+<script src="playback-engine.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

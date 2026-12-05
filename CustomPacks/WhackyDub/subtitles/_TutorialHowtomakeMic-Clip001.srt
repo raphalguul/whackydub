@@ -1,0 +1,13 @@
+1
+00:00:00,000 --> 00:00:03,240
+Turbotard: Hey, what's up guys and welcome back to another cooking tutorial.
+
+2
+00:00:03,240 --> 00:00:06,620
+This time we're going to do something very gourmet, very special.
+
+3
+00:00:06,620 --> 00:00:09,970
+[male_dub]
+
+# METADATA: Dub Editor CC 3.0.0

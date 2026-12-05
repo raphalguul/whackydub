@@ -1,0 +1,13 @@
+1
+00:00:00,000 --> 00:00:02,574
+Al Dente: I have been working at Raphmovies for two years now.
+
+2
+00:00:02,861 --> 00:00:03,871
+And I have to say...
+
+3
+00:00:03,887 --> 00:00:05,798
+[male_dub]
+
+# METADATA: Dub Editor CC 3.0.0
