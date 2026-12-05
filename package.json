@@ -1,7 +1,7 @@
 {
   "name": "whacky-dub",
   "productName": "WhackyDub",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "author": "Raph al Guul",
   "license": "LicenseRef-Whacky-NonCommercial-1.0",
   "private": true,
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "dotenv": "^16.6.1",
+    "electron-updater": "^6.8.11",
     "express": "^4.21.0",
     "http-proxy-middleware": "^4.1.1",
     "multer": "^1.4.5-lts.1",
