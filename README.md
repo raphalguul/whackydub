@@ -10,9 +10,9 @@ While the game does come with a small sample pack, you will have to provide your
 
 ## Install
 
-1. Download `Whacky-Hub-Setup-<version>.exe` from the Releases page.
+1. Download `WhackyDub-Setup-<version>.exe` from the Releases page.
 2. Run the installer and pick your install folder. Desktop/Start Menu shortcuts are automatically created.
-3. On first launch, open **Settings → Auto-Detect Installed Games** to find your installed WhackySuite games, then choose **Set Up Tunnel** and follow the assistant.
+3. If you already have a copy installed and have previously modified the game files, the installer will ask if you want to overwrite those changes.
 
 The installer is not code-signed, so Windows SmartScreen may warn on first run.
 
