@@ -1233,7 +1233,7 @@ function getDefaultSettings() {
     rounds: parseInt(document.getElementById('set-rounds').value) || 3,
     recordTimer: Math.max(0, parseInt(document.getElementById('set-record-timer').value) || 0),
     voteTimer: document.getElementById('set-vote-timer').value === '' ? 20 : parseInt(document.getElementById('set-vote-timer').value),
-    dubMinMs: parseInt(document.getElementById('set-dub-min').value) || 500,
+    dubMinMs: parseInt(document.getElementById('set-dub-min').value) || 1000,
     preferredLengthMs: (parseInt(document.getElementById('set-pref-length').value) || 0) * 1000,
     liveTally: document.getElementById('set-live').checked,
     transcribeEnabled: document.getElementById('set-transcribe').checked,
@@ -2307,6 +2307,21 @@ function loadPacks() {
     saveSelectedPacks();
     updatePackCount();
   });
+
+  document.getElementById('packs-refresh')?.addEventListener('click', async () => {
+    const btn = document.getElementById('packs-refresh');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Refreshing...';
+    try {
+      await refreshPacks();
+    } catch {
+      // keep the current list on failure
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Refresh';
+    }
+  });
 }
 
 function openSteamWorkshop(workshopId) {
@@ -2336,11 +2351,13 @@ function startSteamPoll() {
             changed = true;
           } else {
             const retries = (_installRetries.get(id) || 0) + 1;
-            if (retries < 24) {
+            if (retries < 60) {
               _installRetries.set(id, retries);
             } else {
               _installRetries.delete(id);
               waitingOnSteam.delete(id);
+              selectedPacks.add(id);
+              saveSelectedPacks();
               changed = true;
             }
           }
@@ -2359,20 +2376,7 @@ function startSteamPoll() {
     }
 
     if (changed) {
-      const filterVal = document.getElementById('pack-filter').value;
-      fetch('/api/clips/rescan', { method: 'POST' })
-        .then(() => fetch('/api/clips/catalog'))
-        .then(r => r.json())
-        .then(packs => {
-          allPacks = packs;
-          const freshInstalled = new Set(packs.filter(p => p.installed).map(p => p.id));
-          for (const pid of Object.keys(playerPackAssignments)) {
-            playerPackAssignments[pid] = playerPackAssignments[pid].filter(id => freshInstalled.has(id));
-            if (playerPackAssignments[pid].length === 0) delete playerPackAssignments[pid];
-          }
-          renderPackList(filterVal);
-          updatePackCount();
-        });
+      refreshPacks().catch(() => {});
     }
   }, 5000);
 }
@@ -2382,6 +2386,23 @@ function stopSteamPoll() {
     clearInterval(_steamPollTimer);
     _steamPollTimer = null;
   }
+}
+
+async function refreshPacks() {
+  const filterVal = document.getElementById('pack-filter')?.value || '';
+  await fetch('/api/clips/rescan', { method: 'POST' });
+  const packs = await fetch('/api/clips/catalog').then(r => r.json());
+  allPacks = packs;
+  const freshInstalled = new Set(packs.filter(p => p.installed).map(p => p.id));
+  for (const pid of Object.keys(playerPackAssignments)) {
+    playerPackAssignments[pid] = playerPackAssignments[pid].filter(id => freshInstalled.has(id));
+    if (playerPackAssignments[pid].length === 0) delete playerPackAssignments[pid];
+  }
+  for (const id of [...selectedPacks]) {
+    if (!freshInstalled.has(id)) selectedPacks.delete(id);
+  }
+  renderPackList(filterVal);
+  updatePackCount();
 }
 
 // Clip budget for the currently selected packs: how many eligible clips exist,
@@ -2404,7 +2425,7 @@ function updatePackCount() {
   clearTimeout(packCountTimer);
   packCountTimer = setTimeout(() => {
     const token = ++packCountToken;
-    const minDub = document.getElementById('set-dub-min').value || 500;
+    const minDub = document.getElementById('set-dub-min').value || 1000;
     fetch(`/api/clips?packs=${packs.join(',')}&minDub=${minDub}`)
       .then(r => r.json())
       .then(clips => {
@@ -2547,7 +2568,7 @@ document.getElementById('restore-defaults-btn')?.addEventListener('click', () =>
     'set-rounds': { value: 6 },
     'set-record-timer': { value: 80 },
     'set-vote-timer': { value: 30 },
-    'set-dub-min': { value: 500 },
+    'set-dub-min': { value: 1000 },
     'set-pref-length': { value: 0 },
     'set-live': { checked: false },
     'set-same-video-mode': { checked: false },
@@ -2661,7 +2682,7 @@ document.getElementById('start-game-btn').addEventListener('click', () => {
 function autoAssignAndStart(settings) {
   const isSameVideoMode = settings.sameVideoMode;
   const packs = getAllNeededPacks();
-  const minDub = parseInt(document.getElementById('set-dub-min').value) || 500;
+  const minDub = parseInt(document.getElementById('set-dub-min').value) || 1000;
   const url = packs.length > 0 ? `/api/clips?packs=${packs.join(',')}&minDub=${minDub}` : `/api/clips?minDub=${minDub}`;
   const avoidSet = getAvoidUsedIds();
   const preferredLen = settings.preferredLengthMs || 0;
@@ -3200,7 +3221,7 @@ function clearFinalScoreboardCountdown() {
 document.getElementById('new-game-btn').addEventListener('click', () => {
     const isSameVideoMode = gameStateCache?.settings?.sameVideoMode;
   const packs = getAllNeededPacks();
-  const minDub = parseInt(document.getElementById('set-dub-min').value) || 500;
+  const minDub = parseInt(document.getElementById('set-dub-min').value) || 1000;
   const url = packs.length > 0 ? `/api/clips?packs=${packs.join(',')}&minDub=${minDub}` : `/api/clips?minDub=${minDub}`;
   const settings = getDefaultSettings();
   const avoidSet = getAvoidUsedIds();
@@ -4076,6 +4097,18 @@ function showRoundResults(results, gameState, votingSkipped) {
     }
   }
 
+  // Same-video mode: every submission is the same clip, so show its thumbnail once.
+  const isSameVideoResults = !!(gameStateCache?.settings?.sameVideoMode);
+  if (isSameVideoResults) {
+    const sharedClipId = Object.values(results.playerClips || {}).find(Boolean);
+    if (sharedClipId) {
+      const shared = document.createElement('div');
+      shared.className = 'results-shared-clip';
+      shared.innerHTML = `<img src="/api/clips/${encodeURIComponent(sharedClipId)}/thumbnail?raw=1" alt="" class="rd-thumb rd-thumb-shared">`;
+      content.appendChild(shared);
+    }
+  }
+
   for (const [pid, points] of sortedPlayers) {
     if (!validPlayerIds.has(pid)) continue;
     const player = gameState.players.find(p => p.id === pid);
@@ -4094,8 +4127,9 @@ function showRoundResults(results, gameState, votingSkipped) {
       ? `<button class="btn btn-sm btn-secondary export-sub-btn" data-pid="${pid}" data-round="${gameState.currentRound}" title="Save as MP4">${emojiToImgStr('💾')}</button>`
       : '';
 
+    const thumbHtml = isSameVideoResults ? '' : `<img src="/api/clips/${encodeURIComponent(clipId || '')}/thumbnail?raw=1" alt="" class="rd-thumb">`;
     detail.innerHTML = `
-      <div class="rd-header"><img src="/api/clips/${encodeURIComponent(clipId || '')}/thumbnail?raw=1" alt="" class="rd-thumb"><span class="gp-emoji">${player?.emoji ? emojiToImgStr(player.emoji, 'gp-emoji', 16) : ''}</span>${esc(player?.name || 'Unknown')}${exportBtn}</div>
+      <div class="rd-header">${thumbHtml}<span class="gp-emoji">${player?.emoji ? emojiToImgStr(player.emoji, 'gp-emoji', 16) : ''}</span>${esc(player?.name || 'Unknown')}${exportBtn}</div>
       <div class="rd-points">${emojiHtml || '—'}</div>
     `;
     content.appendChild(detail);
@@ -4287,13 +4321,30 @@ async function loadMusicCatalog() {
   }
 }
 
+let musicQueues = {};
+
+// Shuffle-bag per kind, so every track of a kind plays once before any repeats.
+function refillMusicQueue(kind) {
+  const pool = (musicCatalog?.[kind] || []).slice();
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  // Never open a new cycle with the track that just finished (unless it's the only one).
+  const last = musicLastTrack[kind];
+  if (pool.length > 1 && pool[0] === last) {
+    const swapWith = 1 + Math.floor(Math.random() * (pool.length - 1));
+    [pool[0], pool[swapWith]] = [pool[swapWith], pool[0]];
+  }
+  musicQueues[kind] = pool;
+}
+
 function pickMusicTrack(kind) {
   const pool = musicCatalog?.[kind];
   if (!pool || pool.length === 0) return null;
-  if (pool.length === 1) return pool[0];
-  const last = musicLastTrack[kind];
-  let url = pool[Math.floor(Math.random() * pool.length)];
-  if (url === last) url = pool[(pool.indexOf(url) + 1) % pool.length];
+  if (!musicQueues[kind] || musicQueues[kind].length === 0) refillMusicQueue(kind);
+  const url = musicQueues[kind].shift();
+  if (!url) return null;
   musicLastTrack[kind] = url;
   return url;
 }
@@ -4305,6 +4356,7 @@ function clearEndMusicTimer() {
 function stopCurrentMusic() {
   if (musicFadeTimer) { clearTimeout(musicFadeTimer); musicFadeTimer = null; }
   if (musicSource) {
+    try { musicSource.onended = null; } catch (e) {}
     try { musicSource.stop(); } catch (e) {}
     try { musicSource.disconnect(); } catch (e) {}
     musicSource = null;
@@ -4358,7 +4410,8 @@ async function playHostMusic(kind) {
     if (gen !== musicGen) return;
     const source = ctx.createBufferSource();
     source.buffer = decoded;
-    source.loop = true;
+    // A lone track has nothing to rotate to, so keep looping it seamlessly.
+    source.loop = (musicCatalog?.[kind]?.length || 0) <= 1;
     const gain = ctx.createGain();
     gain.gain.value = 0;
     gain.connect(ctx.destination);
@@ -4368,6 +4421,16 @@ async function playHostMusic(kind) {
     musicGain = gain;
     musicFading = false;
     musicKind = kind;
+    if (!source.loop) {
+      // Track ran out — roll a fresh one from the same pool instead of looping.
+      source.onended = () => {
+        if (gen !== musicGen) return;
+        if (musicSource !== source) return;
+        if (musicFading) return;
+        musicSource = null;
+        playHostMusic(kind);
+      };
+    }
     source.start();
     gain.gain.setTargetAtTime(kind === 'dub' ? dubMusicVolume : musicVolume, ctx.currentTime, 0.15);
   } catch (e) {

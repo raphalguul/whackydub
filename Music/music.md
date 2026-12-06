@@ -1,7 +1,7 @@
 # Whacky Dub — Background Music Spec
 
 This folder holds the host-only background music tracks. The server normalizes them
-once on startup, then serves them through `/music` so the host page can play looping
+once on startup, then serves them through `/music` so the host page can play
 phase music (Lobby, Dub, Voting, End-of-game).
 
 ## File format (required)
@@ -44,15 +44,21 @@ will be compacted to a ~128 kbps MP3 automatically.
 - `End_1` – plays after the winner announcement at the end of a game
 
 The `_1` files are the defaults. Extra numbered files (`Lobby_2`, `Lobby_3`, …)
-form a random pool for that phase; the same track is never played twice in a row.
-Files are picked at the top level of this folder only (no subfolders).
+form a random pool for that phase: the host shuffles the pool and plays it through
+once before reshuffling, and the track that just finished never starts the next
+cycle. Files are picked at the top level of this folder only (no subfolders).
 
 ## Playback behavior
 
-- No length cap. Tracks loop for the whole phase (inclusive end).
-- **No crossfade between tracks.** Author tracks so they loop seamlessly on their own.
-- Decoded tracks are kept fully in memory (`decodeAudioData`), so a large or
-  high-bitrate file uses more RAM on the host.
+- No length cap. A track plays through once; when it ends the host picks another
+  track from the same phase pool and plays that, for as long as the phase lasts
+  (inclusive end).
+- A phase pool with a **single** track loops that track seamlessly instead (nothing
+  else to rotate to).
+- **No crossfade between tracks.** There is a short gap while the next track is
+  fetched/decoded, then it fades in from silence.
+- Decoded tracks are kept fully in memory while playing (`decodeAudioData`), so a
+  large or high-bitrate file uses more RAM on the host.
 - Music only ever plays on the host — players/audience never hear it.
 
 ## Adding music

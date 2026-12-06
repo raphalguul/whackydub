@@ -14,6 +14,22 @@ const PlaybackEngine = (() => {
     return d.innerHTML;
   }
 
+  // Mirrors splitSpeakerLine() in game/SrtParser.js (this file can't require
+  // Node modules). Only used by the stripSpeakers fallback below, i.e. for
+  // segments that reached the client without a parsed script.
+  const SPEAKER_CHAR_OK = /[\p{L}\p{M}\p{N}\p{Zs}\p{Pd}_'‘’"“”()\[\]#+\/.&]/u;
+  const SPEAKER_LINE_RE = /^([^\n:]+):[ \t]*/u;
+  function stripSpeakerLabel(text) {
+    const m = text.match(SPEAKER_LINE_RE);
+    if (!m) return text;
+    const name = m[1];
+    if (name.length > 40 || !/\p{L}/u.test(name)) return text;
+    for (const ch of name) {
+      if (!SPEAKER_CHAR_OK.test(ch)) return text;
+    }
+    return text.slice(m[0].length);
+  }
+
   function ensureAudioGraph(videoEl, { volumeId, clipVolumeId, recordingVolumeId, boostId } = {}) {
     const resolvedVolumeId = volumeId || clipVolumeId || recordingVolumeId;
     if (!sharedCtx) {
@@ -154,9 +170,9 @@ const PlaybackEngine = (() => {
           return `<div class="subtitle-line">${joined}</div>`;
         }).join('');
       }
-      let displayText = esc(s.text);
-      if (stripSpeakers) displayText = displayText.replace(/^[A-Za-z][A-Za-z0-9 _-]*:\s*/, '');
-      return `<div class="subtitle-line">${displayText}</div>`;
+      let displayText = s.text;
+      if (stripSpeakers) displayText = stripSpeakerLabel(displayText);
+      return `<div class="subtitle-line">${esc(displayText)}</div>`;
     }).join('');
   }
 

@@ -39,6 +39,7 @@ let lastDisconnectReason = null;
 
 let audienceSfxRecordingType = null;
 let audienceSfxProgress = { wtf: false, eww: false, love: false };
+let pendingSameVideoRecord = false;
 
 /* ── Session storage ─────────────────────────────────────────
  * Player and audience sessions keep SEPARATE token keys. Sharing one key let
@@ -225,6 +226,7 @@ function cleanupPlayerState() {
   clearRecordSubtitles();
   recordingLocked = false;
   recordingNaturallyEnded = false;
+  pendingSameVideoRecord = false;
   if (recordTimerInterval) { clearInterval(recordTimerInterval); recordTimerInterval = null; }
   if (voteTimerInterval) { clearInterval(voteTimerInterval); voteTimerInterval = null; }
   detachRecorder();
@@ -531,6 +533,20 @@ socket.on('same-video-phase', (data) => {
   };
   subtitleSegments = data.subtitleSegments || [];
 
+  // If dub-phase already told us to record but the clip data wasn't here yet,
+  // start recording now instead of dropping back to the waiting screen.
+  if (pendingSameVideoRecord && gameStateCache?.settings?.sameVideoMode) {
+    pendingSameVideoRecord = false;
+    beginSameVideoRecording();
+    return;
+  }
+
+  // Ignore late/duplicate clip-data events once recording is already underway.
+  const recordOverlay = document.getElementById('record-overlay');
+  if (mediaRecorder || stream || recordingLocked || (recordOverlay && recordOverlay.style.display === 'flex')) {
+    return;
+  }
+
   // Show static "Watch host's screen" message
   document.getElementById('watch-round').textContent = `Round ${data.round}: ${data.packName || ''}`;
   document.getElementById('watch-host-message').style.display = 'flex';
@@ -818,6 +834,7 @@ socket.on('dub-phase', ({ timer, gameState, waitingForHost }) => {
     
     // Same-video mode: if waitingForHost, show "Watch host's screen" and wait
     if (waitingForHost && gameState.settings?.sameVideoMode) {
+      pendingSameVideoRecord = false;
       document.getElementById('submission-waiting-overlay').style.display = 'none';
       recordingLocked = false;
       recordingNaturallyEnded = false;
@@ -834,44 +851,25 @@ socket.on('dub-phase', ({ timer, gameState, waitingForHost }) => {
     }
     
     // Same-video mode: host started dub phase, go straight to recording interface
-    if (gameState.settings?.sameVideoMode && currentClipData) {
-      document.getElementById('submission-waiting-overlay').style.display = 'none';
-      recordingLocked = false;
-      recordingNaturallyEnded = false;
-      document.getElementById('watch-host-message').style.display = 'none';
-      document.getElementById('clip-video').style.display = 'none';
-      document.getElementById('subtitles-overlay').style.display = 'none';
-      document.getElementById('watch-play-btn').style.display = 'none';
-      document.getElementById('watch-record-btn').style.display = 'none';
-      document.getElementById('watch-again-btn').style.display = 'none';
-      showScreen('screen-watch');
-
-      (async () => {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          document.getElementById('record-overlay').style.display = 'flex';
-          document.getElementById('record-status').innerHTML = isFirefoxAndroid
-            ? 'Firefox is blocking microphone access.<br><br>' + escapeHtml(getFirefoxMicHelp()).replace(/\n/g, '<br>')
-            : 'Microphone access is not available in this browser.';
-          document.getElementById('record-btn').style.display = 'none';
-          document.getElementById('record-level-meter').style.display = 'none';
-          return;
-        }
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch (e) {
-          console.warn('[player] getUserMedia failed', e);
-          document.getElementById('record-overlay').style.display = 'flex';
-          const hint = isFirefoxAndroid
-            ? '<br><br>' + escapeHtml(getFirefoxMicHelp()).replace(/\n/g, '<br>')
-            : (e.name === 'NotAllowedError' ? '<br><br>Please allow microphone access in your browser settings and try again.' : '');
-          document.getElementById('record-status').innerHTML = 'Microphone access denied.' + hint;
-          document.getElementById('record-btn').style.display = 'none';
-          document.getElementById('record-level-meter').style.display = 'none';
-          return;
-        }
-        startRecordPhase();
-      })();
-
+    if (gameState.settings?.sameVideoMode) {
+      if (currentClipData) {
+        pendingSameVideoRecord = false;
+        beginSameVideoRecording();
+      } else {
+        // Clip data hasn't arrived yet (race/reconnect ordering). Request it and
+        // start recording as soon as same-video-phase delivers it.
+        pendingSameVideoRecord = true;
+        document.getElementById('submission-waiting-overlay').style.display = 'none';
+        recordingLocked = false;
+        recordingNaturallyEnded = false;
+        document.getElementById('watch-round').textContent = `Round ${gameState.currentRound}: getting ready...`;
+        document.getElementById('watch-host-message').style.display = 'flex';
+        document.getElementById('watch-host-message').querySelector('p').textContent = 'Getting ready to record...';
+        document.getElementById('clip-video').style.display = 'none';
+        document.getElementById('subtitles-overlay').style.display = 'none';
+        showScreen('screen-watch');
+        socket.emit('request-same-video-phase', { roomCode: currentRoom });
+      }
       return;
     }
     
@@ -2053,6 +2051,46 @@ function onClipAssigned(data) {
 function onDubPhase(timer) {
   // Timer is handled server-side, client just shows it if needed
   if (!isAudience) document.getElementById('request-pause-btn').style.display = 'inline-block';
+}
+
+function beginSameVideoRecording() {
+  pendingSameVideoRecord = false;
+  document.getElementById('submission-waiting-overlay').style.display = 'none';
+  recordingLocked = false;
+  recordingNaturallyEnded = false;
+  document.getElementById('watch-host-message').style.display = 'none';
+  document.getElementById('clip-video').style.display = 'none';
+  document.getElementById('subtitles-overlay').style.display = 'none';
+  document.getElementById('watch-play-btn').style.display = 'none';
+  document.getElementById('watch-record-btn').style.display = 'none';
+  document.getElementById('watch-again-btn').style.display = 'none';
+  showScreen('screen-watch');
+
+  (async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('record-overlay').style.display = 'flex';
+      document.getElementById('record-status').innerHTML = isFirefoxAndroid
+        ? 'Firefox is blocking microphone access.<br><br>' + escapeHtml(getFirefoxMicHelp()).replace(/\n/g, '<br>')
+        : 'Microphone access is not available in this browser.';
+      document.getElementById('record-btn').style.display = 'none';
+      document.getElementById('record-level-meter').style.display = 'none';
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      console.warn('[player] getUserMedia failed', e);
+      document.getElementById('record-overlay').style.display = 'flex';
+      const hint = isFirefoxAndroid
+        ? '<br><br>' + escapeHtml(getFirefoxMicHelp()).replace(/\n/g, '<br>')
+        : (e.name === 'NotAllowedError' ? '<br><br>Please allow microphone access in your browser settings and try again.' : '');
+      document.getElementById('record-status').innerHTML = 'Microphone access denied.' + hint;
+      document.getElementById('record-btn').style.display = 'none';
+      document.getElementById('record-level-meter').style.display = 'none';
+      return;
+    }
+    startRecordPhase();
+  })();
 }
 
 function renderScriptBlocks(script, isDub) {

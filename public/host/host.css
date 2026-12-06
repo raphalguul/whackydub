@@ -984,6 +984,8 @@ html.show-scrollbar::-webkit-scrollbar-thumb { background: var(--surface2); bord
 .results-detail .rd-header { font-weight: 700; font-size: 1.15rem; display: flex; align-items: center; gap: 12px; }
 .rd-thumb { width: 160px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }
 .results-detail .rd-points { font-size: 1.75rem; color: var(--yellow); }
+.results-shared-clip { display: flex; justify-content: center; margin-bottom: 14px; }
+.rd-thumb-shared { width: min(420px, 100%); }
 
 .gameover-box { position: relative; text-align: center; padding: 40px 20px; }
 .winner-text { position: relative; z-index: 2; font-size: 2.8rem; margin-bottom: 30px; }
