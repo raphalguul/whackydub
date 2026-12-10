@@ -2513,9 +2513,12 @@ document.getElementById('set-compress-concurrent')?.addEventListener('change', e
         dubMusicEnabled = lastDubMusicSetting;
         const dubToggle = document.getElementById('set-dub-music');
         if (dubToggle) dubToggle.checked = dubMusicEnabled;
-        if (musicKind && musicKind !== 'dub') {
-          playHostMusic(musicKind);
-          musicKind = null;
+        if (musicKind) {
+          if (musicKind === 'dub') {
+            if (dubMusicEnabled) playHostMusic('dub');
+          } else {
+            playHostMusic(musicKind);
+          }
         }
       }
       saveSettings();
@@ -4461,8 +4464,11 @@ function fadeOutAndStopMusic(ms = 2000) {
 }
 
 async function playHostMusic(kind) {
-  if (!musicCatalog || !playMusicEnabled) return;
-  if (kind === 'dub' && !dubMusicEnabled) return;
+  if (!musicCatalog || !playMusicEnabled || (kind === 'dub' && !dubMusicEnabled)) {
+    // Remember the intended kind so toggling music back on can resume it.
+    musicKind = kind;
+    return;
+  }
   const url = pickMusicTrack(kind);
   if (!url) return;
   const gen = ++musicGen;
