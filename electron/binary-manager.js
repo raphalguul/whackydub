@@ -187,6 +187,22 @@ function findFfmpeg(userDataPath) {
 const WHISPER_CPU_EXE_NAMES = ['whisper.cpp.exe', 'whisper-cli.exe', 'main.exe'];
 const WHISPER_CUDA_EXE_NAMES = ['whisper.cpp.cuda.exe', 'whisper-cli.exe'];
 
+// whisper.cpp's Windows build ships the CPU backend as a family of DLLs
+// (ggml-cpu-x64.dll, ggml-cpu-haswell.dll, ggml-cpu-skylakex.dll, …) that ggml.dll
+// loads dynamically at runtime, picking the best fit for the host CPU. Older
+// builds shipped a single `ggml-cpu.dll`; the pattern covers both.
+const CPU_BACKEND_DLL_RE = /^ggml-cpu.*\.dll$/;
+
+// Model files, smallest → largest. The GPU probe loads whichever of these is
+// present (any ggml file works), so it doesn't demand one specific download.
+const PROBE_MODEL_ORDER = [
+  'ggml-tiny-q5_1.bin',
+  'ggml-base-q5_1.bin',
+  'ggml-small-q5_1.bin',
+  'ggml-medium-q5_0.bin',
+  'ggml-large-v3-q5_0.bin',
+];
+
 /**
  * Validate that a folder contains a valid CPU whisper executable.
  * @param {string} folderPath
@@ -204,7 +220,18 @@ function validateWhisperCpuFolder(folderPath) {
         found.push(name);
       }
     }
-    return found.length > 0 ? found : null;
+    if (found.length === 0) return null;
+
+    // Shared (DLL) build: the exe is useless without a ggml CPU backend, and the
+    // only symptom of a missing one is an abort ("GGML_ASSERT(device) failed")
+    // the first time transcription runs. A static build has no ggml.dll at all,
+    // so the requirement only applies when the split-out DLLs are in play.
+    const hasGgml = fs.existsSync(path.join(folderPath, 'ggml.dll'));
+    if (hasGgml && !fs.readdirSync(folderPath).some(f => CPU_BACKEND_DLL_RE.test(f.toLowerCase()))) {
+      return null;
+    }
+
+    return found;
   } catch {
     return null;
   }
@@ -311,31 +338,59 @@ function findWhisperCuda(userDataPath, settingsDir) {
 
 /**
  * Download a file from a URL with progress reporting and retry.
+ *
+ * Retries cover transport errors, stalled sockets (30s idle timeout) and the
+ * transient statuses GitHub's asset CDN returns under load. A transfer that ends
+ * short of its Content-Length is treated as a failure rather than a success.
  */
 function downloadFile(url, destPath, onProgress, maxRetries = 3) {
-  const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'Socket hang up']);
+  const RETRYABLE = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ERR_STREAM_PREMATURE_CLOSE']);
+  const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+  const MAX_REDIRECTS = 5;
+  const IDLE_TIMEOUT_MS = 30000;
 
   return new Promise((resolve, reject) => {
     let attempt = 0;
 
-    function tryDownload(downloadUrl) {
+    function attemptDownload(downloadUrl) {
       attempt++;
+      let finished = false;
       const file = createWriteStream(destPath, { flags: 'w' });
 
-      const doGet = (reqUrl) => {
-        https.get(reqUrl, { headers: { 'User-Agent': 'WhackyDub/1.0' } }, (response) => {
-          if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+      // Single settle point: guards against a stalled request erroring after the
+      // pipeline already rejected (double retry / double reject).
+      const fail = (err, retryable) => {
+        if (finished) return;
+        finished = true;
+        try { if (!file.closed) file.close(); } catch {}
+        try { fs.unlinkSync(destPath); } catch {}
+        if (retryable && attempt < maxRetries) {
+          setTimeout(() => attemptDownload(downloadUrl), 1000 * attempt);
+        } else {
+          reject(err);
+        }
+      };
+
+      const doGet = (reqUrl, redirects = 0) => {
+        const req = https.get(reqUrl, { headers: { 'User-Agent': 'WhackyDub/1.0' } }, (response) => {
+          const status = response.statusCode || 0;
+
+          if (status >= 300 && status < 400 && response.headers.location) {
             response.resume();
-            doGet(response.headers.location);
+            if (redirects >= MAX_REDIRECTS) {
+              fail(new Error(`Download failed: more than ${MAX_REDIRECTS} redirects`), false);
+              return;
+            }
+            doGet(response.headers.location, redirects + 1);
             return;
           }
-          if (response.statusCode !== 200) {
+
+          if (status !== 200) {
             response.resume();
-            file.close();
-            try { fs.unlinkSync(destPath); } catch {}
-            reject(new Error(`Download failed: HTTP ${response.statusCode}`));
+            fail(new Error(`Download failed: HTTP ${status}`), RETRYABLE_STATUS.has(status));
             return;
           }
+
           const totalBytes = parseInt(response.headers['content-length'], 10);
           let downloadedBytes = 0;
           response.on('data', (chunk) => {
@@ -345,41 +400,53 @@ function downloadFile(url, destPath, onProgress, maxRetries = 3) {
             }
           });
           pipeline(response, file)
-            .then(resolve)
-            .catch((err) => {
-              try { fs.unlinkSync(destPath); } catch {}
-              if (attempt < maxRetries && RETRYABLE.has(err.code)) {
-                setTimeout(() => tryDownload(downloadUrl), 1000 * attempt);
-              } else {
-                reject(err);
+            .then(() => {
+              // A dropped connection looks like a clean end of stream to pipeline;
+              // without this the caller would accept a truncated archive/model.
+              if (totalBytes && downloadedBytes !== totalBytes) {
+                fail(new Error(`Download incomplete: ${downloadedBytes} of ${totalBytes} bytes`), true);
+                return;
               }
-            });
-        }).on('error', (err) => {
-          file.close();
-          try { fs.unlinkSync(destPath); } catch {}
-          if (attempt < maxRetries && RETRYABLE.has(err.code)) {
-            setTimeout(() => tryDownload(downloadUrl), 1000 * attempt);
-          } else {
-            reject(err);
-          }
+              if (finished) return;
+              finished = true;
+              resolve();
+            })
+            .catch((err) => fail(err, RETRYABLE.has(err.code)));
+        });
+
+        // Without an idle timeout a stalled socket hangs the download forever
+        // with a frozen progress bar and no error.
+        req.setTimeout(IDLE_TIMEOUT_MS, () => {
+          const err = new Error('Download stalled: no data for 30s');
+          err.code = 'ETIMEDOUT';
+          req.destroy(err);
+        });
+
+        req.on('error', (err) => {
+          fail(err, RETRYABLE.has(err.code) || /timeout|stalled/i.test(err.message || ''));
         });
       };
 
       doGet(downloadUrl);
     }
 
-    tryDownload(url);
+    attemptDownload(url);
   });
 }
 
 /**
  * Extract a zip file using PowerShell.
+ * Paths are passed as single-quoted PowerShell literals; an apostrophe inside a
+ * path (legal on Windows) is escaped by doubling it, which used to break the
+ * whole command silently.
  */
 function extractZip(zipPath, destDir) {
   if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+  const psLiteral = (p) => `'${String(p).replace(/'/g, "''")}'`;
   execSync(
-    `powershell -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${destDir}' -Force"`,
-    { windowsHide: true, timeout: 120000 }
+    `powershell -NoProfile -Command "Expand-Archive -LiteralPath ${psLiteral(zipPath)} -DestinationPath ${psLiteral(destDir)} -Force"`,
+    // 10 min: the CUDA archive is ~735 MB and expands to ~2 GB.
+    { windowsHide: true, timeout: 600000 }
   );
 }
 
@@ -418,6 +485,8 @@ async function downloadFfmpeg(userDataPath, onProgress) {
   console.log('[BinaryManager] Extracting ffmpeg...');
 
   const extractDir = path.join(binariesDir, 'ffmpeg-extract');
+  // Leftovers from a previous failed extract could otherwise be picked up.
+  try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
   extractZip(zipPath, extractDir);
 
   const ffmpegExe = findFileRecursive(extractDir, 'ffmpeg.exe');
@@ -437,43 +506,88 @@ async function downloadFfmpeg(userDataPath, onProgress) {
 }
 
 /**
- * Resolve the latest release download URL from GitHub API.
- * @param {string} prefix - Asset name prefix to match (e.g. 'whisper-cublas-', 'whisper-bin-x64')
- * @param {string[]} [preferPatterns] - Patterns to prefer (e.g. ['12.'] for CUDA 12.x)
- * @returns {Promise<string|null>}
+ * Fetch whisper.cpp's recent releases (once per process).
+ *
+ * Binary assets are NOT on the tagged releases any more: `v1.x.y` publishes an
+ * empty `assets[]` and only the `b<build>` nightlies carry Windows zips. GitHub's
+ * `/releases/latest` deliberately skips prereleases, so it can never see them —
+ * the list has to be walked instead. Shared between the CPU and CUDA resolvers so
+ * installing both costs a single API call.
  */
-async function resolveDownloadUrl(prefix, preferPatterns) {
-  try {
-    const data = await new Promise((resolve, reject) => {
-      https.get('https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest', {
-        headers: { 'User-Agent': 'WhackyDub/1.0', 'Accept': 'application/json' },
+let whisperReleasesPromise = null;
+
+function fetchWhisperReleases() {
+  if (!whisperReleasesPromise) {
+    whisperReleasesPromise = new Promise((resolve) => {
+      https.get('https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10', {
+        headers: { 'User-Agent': 'WhackyDub/1.0', 'Accept': 'application/vnd.github+json' },
       }, (res) => {
         let body = '';
         res.on('data', chunk => { body += chunk; });
         res.on('end', () => {
-          try { resolve(JSON.parse(body)); } catch (e) { reject(e); }
+          try {
+            const data = JSON.parse(body);
+            resolve(Array.isArray(data) ? data : []);
+          } catch {
+            resolve([]);
+          }
         });
-      }).on('error', reject);
+      }).on('error', (err) => {
+        console.warn('[BinaryManager] GitHub releases fetch failed:', err.message);
+        resolve([]);
+      }).setTimeout(15000, function () {
+        this.destroy(new Error('timeout'));
+      });
     });
+  }
+  return whisperReleasesPromise;
+}
 
-    const assets = data.assets || [];
-
-    // Try preferred patterns first (e.g. prefer CUDA 12.x over 11.x)
-    if (preferPatterns) {
-      for (const pattern of preferPatterns) {
-        const match = assets.find(a => a.name && a.name.startsWith(prefix) && a.name.includes(pattern));
-        if (match) return match.browser_download_url;
+/**
+ * Resolve a whisper.cpp release asset URL.
+ *
+ * Walks releases newest → oldest and takes the first one that actually contains a
+ * matching asset, so the result is stable whether the newest build is a tagged
+ * release (no binaries) or a nightly (binaries).
+ *
+ * @param {(name: string) => boolean} match - asset name predicate
+ * @param {(name: string) => number} [rank] - lower is better; picks between
+ *   several matches inside one release (e.g. CUDA 12.4 over CUDA 11.8)
+ * @returns {Promise<string|null>}
+ */
+async function resolveDownloadUrl(match, rank) {
+  try {
+    const releases = await fetchWhisperReleases();
+    for (const release of releases) {
+      const assets = (release && Array.isArray(release.assets)) ? release.assets : [];
+      const matches = assets.filter(a => a && a.name && match(a.name));
+      if (matches.length === 0) continue;
+      if (rank) matches.sort((a, b) => rank(a.name) - rank(b.name));
+      const asset = matches[0];
+      if (asset.browser_download_url) {
+        console.log(`[BinaryManager] Resolved ${asset.name} from release ${release.tag_name}`);
+        return asset.browser_download_url;
       }
     }
-
-    // Fall back to any matching asset
-    const match = assets.find(a => a.name && a.name.startsWith(prefix));
-    if (match) return match.browser_download_url;
   } catch (err) {
     console.warn('[BinaryManager] GitHub API resolve failed:', err.message);
   }
   return null;
 }
+
+/**
+ * Minimum plausible size for each model file. Every consumer only checks that the
+ * filename exists, so a `.bin` truncated by a crash/quit mid-download used to be
+ * accepted forever and whisper then failed at model load with no useful message.
+ * Anything smaller than this is treated as incomplete and re-downloaded.
+ */
+const MODEL_MIN_BYTES = {
+  'ggml-tiny-q5_1.bin': 20 * 1024 * 1024,
+  'ggml-base-q5_1.bin': 40 * 1024 * 1024,
+  'ggml-small-q5_1.bin': 120 * 1024 * 1024,
+  'ggml-medium-q5_0.bin': 350 * 1024 * 1024,
+  'ggml-large-v3-q5_0.bin': 700 * 1024 * 1024,
+};
 
 /**
  * Download a single whisper model file from Hugging Face.
@@ -496,14 +610,25 @@ async function downloadModel(userDataPath, modelName, onProgress) {
 
   const fileName = url.split('/').pop();
   const destPath = path.join(modelsDir, fileName);
+  const partPath = `${destPath}.part`;
 
   if (fs.existsSync(destPath)) {
-    console.log(`[BinaryManager] Model ${modelName} already exists at ${destPath}`);
-    return modelsDir;
+    const size = fs.statSync(destPath).size;
+    const minBytes = MODEL_MIN_BYTES[fileName] || 0;
+    if (size >= minBytes) {
+      console.log(`[BinaryManager] Model ${modelName} already exists at ${destPath}`);
+      return modelsDir;
+    }
+    console.log(`[BinaryManager] Model ${modelName} at ${destPath} looks incomplete (${size} bytes) — re-downloading`);
+    try { fs.unlinkSync(destPath); } catch {}
   }
 
+  // Download beside the destination and rename on success, so an interrupted run
+  // never leaves a partial file under the real name.
+  try { fs.unlinkSync(partPath); } catch {}
   console.log(`[BinaryManager] Downloading model ${modelName} from: ${url}`);
-  await downloadFile(url, destPath, onProgress);
+  await downloadFile(url, partPath, onProgress);
+  fs.renameSync(partPath, destPath);
 
   console.log(`[BinaryManager] Model ${modelName} downloaded to ${destPath}`);
   return modelsDir;
@@ -511,16 +636,21 @@ async function downloadModel(userDataPath, modelName, onProgress) {
 
 /**
  * Download CPU whisper.cpp build.
- * Extracts only the 6 required files, renames whisper-cli.exe → whisper.cpp.exe.
+ * Copies the exe + core DLLs + every ggml CPU backend DLL, renames
+ * whisper-cli.exe → whisper.cpp.exe.
  * @returns {string} Directory path containing the whisper executables
  */
 async function downloadWhisperCpu(userDataPath, onProgress) {
   const targetDir = path.join(userDataPath, 'binaries', 'whisper-cpu');
   if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
-  let url = await resolveDownloadUrl('whisper-bin-x64');
+  // Tagged whisper.cpp releases carry no assets; the resolver walks the release
+  // list to find a build that does. b5907 is pinned as an immutable fallback for
+  // when the API is unreachable or rate-limited (it is the nightly that v1.9.6
+  // itself links to).
+  let url = await resolveDownloadUrl(name => name === 'whisper-bin-x64.zip');
   if (!url) {
-    url = 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip';
+    url = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip';
   }
 
   const zipPath = path.join(userDataPath, 'binaries', 'whisper-cpu.zip');
@@ -529,16 +659,21 @@ async function downloadWhisperCpu(userDataPath, onProgress) {
   console.log('[BinaryManager] Extracting CPU whisper.cpp...');
 
   const extractDir = path.join(userDataPath, 'binaries', 'whisper-cpu-extract');
+  // Leftovers from a previous failed extract could otherwise be copied in.
+  try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
   extractZip(zipPath, extractDir);
 
-  // Extract only the 6 needed files (matching Autogenerator)
-  const needed = new Set(['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'sdl2.dll']);
+  // Copy what whisper-cli needs: the exe, its core DLLs and every per-architecture
+  // CPU backend DLL (ggml-cpu-x64.dll, ggml-cpu-haswell.dll, …). The backends are
+  // loaded dynamically at runtime — without them ggml aborts with
+  // "GGML_ASSERT(device) failed" the first time transcription runs.
+  const needed = new Set(['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'sdl2.dll']);
   for (const entry of walkSync(extractDir)) {
     const nameLower = entry.name.toLowerCase();
-    if (needed.has(nameLower)) {
+    if (needed.has(nameLower) || CPU_BACKEND_DLL_RE.test(nameLower)) {
       const destName = nameLower === 'whisper-cli.exe' ? 'whisper.cpp.exe' : entry.name;
-      const dest = path.join(targetDir, destName);
-      if (!fs.existsSync(dest)) fs.copyFileSync(entry.fullPath, dest);
+      // Always overwrite so re-running the download repairs an older broken install.
+      fs.copyFileSync(entry.fullPath, path.join(targetDir, destName));
     }
   }
 
@@ -563,9 +698,20 @@ async function downloadWhisperCuda(userDataPath, onProgress) {
   const targetDir = path.join(userDataPath, 'binaries', 'whisper-cuda');
   if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
-  let url = await resolveDownloadUrl('whisper-cublas-', ['12.']);
+  // Assets were renamed upstream: this used to be
+  // `whisper-cublas-12.4.0-bin-x64.zip`. 12.4.0 is preferred because it is the
+  // build we have actually tested; other CUDA x64 versions are accepted as a
+  // fallback. `-arm64` / `Win32` / `blas` variants are excluded by the pattern.
+  let url = await resolveDownloadUrl(
+    name => /^whisper-bin-win-cuda-[\d.]+-x64\.zip$/i.test(name),
+    (name) => {
+      const version = (name.match(/cuda-([\d.]+)-x64/i) || [])[1] || '';
+      if (version === '12.4.0') return 0;
+      return version.startsWith('12.') ? 1 : 2;
+    }
+  );
   if (!url) {
-    url = 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-cublas-12.4.0-bin-x64.zip';
+    url = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip';
   }
 
   const zipPath = path.join(userDataPath, 'binaries', 'whisper-cuda.zip');
@@ -574,6 +720,8 @@ async function downloadWhisperCuda(userDataPath, onProgress) {
   console.log('[BinaryManager] Extracting CUDA whisper.cpp...');
 
   const extractDir = path.join(userDataPath, 'binaries', 'whisper-cuda-extract');
+  // Leftovers from a previous failed extract could otherwise be copied in.
+  try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
   extractZip(zipPath, extractDir);
 
   // Extract ALL .dll and .exe files (matching Autogenerator approach)
@@ -581,17 +729,19 @@ async function downloadWhisperCuda(userDataPath, onProgress) {
   for (const entry of walkSync(extractDir)) {
     const ext = path.extname(entry.name).toLowerCase();
     if (ext === '.dll' || ext === '.exe') {
-      const dest = path.join(targetDir, entry.name);
-      if (!fs.existsSync(dest)) fs.copyFileSync(entry.fullPath, dest);
+      // Always overwrite so re-running the download repairs a partial install.
+      fs.copyFileSync(entry.fullPath, path.join(targetDir, entry.name));
       moved++;
     }
   }
   console.log(`[BinaryManager] Moved ${moved} files to ${targetDir}`);
 
-  // Rename whisper-cli.exe → whisper.cpp.cuda.exe
+  // Rename whisper-cli.exe → whisper.cpp.cuda.exe. Done unconditionally so a
+  // re-run repairs a stale exe left by an earlier install.
   const cliExe = path.join(targetDir, 'whisper-cli.exe');
   const cudaExe = path.join(targetDir, 'whisper.cpp.cuda.exe');
-  if (fs.existsSync(cliExe) && !fs.existsSync(cudaExe)) {
+  if (fs.existsSync(cliExe)) {
+    try { fs.rmSync(cudaExe, { force: true }); } catch {}
     fs.renameSync(cliExe, cudaExe);
   }
 
@@ -711,8 +861,14 @@ async function probeGpuSupport(binDir, modelsDir, timeoutMs = 15000) {
     return { gpuDetected: false, cudaInfo: [] };
   }
 
-  const modelPath = path.join(modelsDir, 'ggml-tiny-q5_1.bin');
-  if (!fs.existsSync(modelPath)) return { gpuDetected: false, cudaInfo: [] };
+  // Any loadable ggml file works for the probe, so use the smallest installed
+  // model. Requiring `ggml-tiny-q5_1.bin` specifically made CUDA detection
+  // silently report "no GPU" on an install that only has a bigger model.
+  const probeModel = PROBE_MODEL_ORDER.find(name => {
+    try { return fs.existsSync(path.join(modelsDir, name)); } catch { return false; }
+  });
+  if (!probeModel) return { gpuDetected: false, cudaInfo: [] };
+  const modelPath = path.join(modelsDir, probeModel);
 
   // Generate a short silent WAV for the probe (1s, 16kHz, mono)
   const probeWav = path.join(binDir, '_gpu_probe.wav');
@@ -832,6 +988,7 @@ module.exports = {
   downloadWhisperCpu,
   downloadWhisperCuda,
   downloadModel,
+  downloadFile,
   ensureBinaries,
   runCommand,
   resolveDownloadUrl,

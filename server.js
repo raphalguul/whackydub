@@ -12,7 +12,7 @@ const ClipLibrary = require('./game/ClipLibrary');
 const { parseSrt } = require('./game/SrtParser');
 const { GameState, STATES, BONUS_TYPES, buildEmojiSecretInfo } = require('./game/GameState');
 const config = require('./config');
-const { transcribe } = require('./transcribe');
+const { transcribe, listAvailableModels, MODEL_PREFERENCE } = require('./transcribe');
 const VideoCompressor = require('./game/VideoCompressor');
 const clipPlayHistory = require('./game/ClipPlayHistory');
 const { createProxyMiddleware } = require('http-proxy-middleware');
@@ -1804,6 +1804,26 @@ app.get('/health', (req, res) => {
 app.get('/api/music', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(scanMusicCatalog());
+});
+
+// Which whisper models are actually installed. The host dashboard offers only
+// these, so a saved model setting can never point at a file that isn't there.
+app.get('/api/transcribe-models', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const modelsDir = config.WHISPER_MODELS_DIR || null;
+    res.json({
+      modelsDir,
+      // `null` (not `[]`) when no models dir is configured at all — e.g. plain
+      // `node server.js`, where nothing applies the Electron settings. The client
+      // then leaves the static option list alone instead of disabling a feature
+      // it simply can't inspect.
+      available: modelsDir ? listAvailableModels(modelsDir) : null,
+      all: MODEL_PREFERENCE,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // A game's public name doubles as its join key: players may type either the room

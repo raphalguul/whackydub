@@ -36,6 +36,45 @@ const MODEL_FILES = {
   large: 'ggml-large-v3-q5_0.bin',
 };
 
+// Best → worst. A configured model whose file is missing used to be a guaranteed
+// in-game failure ("Model not found", then silence), so the requested model is
+// resolved to the best one that is actually installed. That is a single filename
+// choice — NOT a retry chain: a transcription that fails is never re-attempted
+// with another model, because a second full pass mid-game costs far more than the
+// silent miss it would rescue.
+const MODEL_PREFERENCE = ['large', 'medium', 'small', 'base', 'tiny'];
+
+function modelExists(modelName, modelsDir) {
+  if (!modelsDir || !MODEL_FILES[modelName]) return false;
+  try {
+    return fs.existsSync(path.join(modelsDir, MODEL_FILES[modelName]));
+  } catch {
+    return false;
+  }
+}
+
+/** Installed model keys in `modelsDir`, best first. */
+function listAvailableModels(modelsDir = config.WHISPER_MODELS_DIR) {
+  return MODEL_PREFERENCE.filter(key => modelExists(key, modelsDir));
+}
+
+/** Smallest installed model key — the cheapest one to load, used for GPU probes. */
+function smallestAvailableModel(modelsDir = config.WHISPER_MODELS_DIR) {
+  const available = listAvailableModels(modelsDir);
+  return available.length ? available[available.length - 1] : null;
+}
+
+/** The requested model if installed, else the best installed one. */
+function resolveModelName(modelName, modelsDir = config.WHISPER_MODELS_DIR) {
+  if (modelExists(modelName, modelsDir)) return modelName;
+  const best = listAvailableModels(modelsDir)[0];
+  if (best) {
+    console.warn(`[whisper] Model "${modelName}" is not installed in ${modelsDir} — using "${best}" instead`);
+    return best;
+  }
+  return MODEL_FILES[modelName] ? modelName : 'large';
+}
+
 const queue = [];
 let busy = false;
 
@@ -132,7 +171,8 @@ async function runWhisper({ audioPath, modelName, useCuda }) {
       return null;
     }
 
-    const modelFile = MODEL_FILES[modelName] || MODEL_FILES.large;
+    const effectiveModel = resolveModelName(modelName);
+    const modelFile = MODEL_FILES[effectiveModel] || MODEL_FILES.large;
     const modelPath = path.join(config.WHISPER_MODELS_DIR, modelFile);
     if (!fs.existsSync(modelPath)) {
       console.error(`${prefix} Model not found at: ${modelPath}`);
@@ -340,10 +380,14 @@ function probeGpuSupport(binDir, modelsDir, timeoutMs = 15000) {
     return Promise.resolve({ gpuDetected: false, cudaInfo: [], probed: true, error: 'Binary not found' });
   }
 
-  const modelPath = path.join(modelsDir, 'ggml-tiny-q5_1.bin');
-  if (!fs.existsSync(modelPath)) {
-    return Promise.resolve({ gpuDetected: false, cudaInfo: [], probed: true, error: 'Tiny model not found' });
+  // Any loadable ggml file works for the probe, so use the smallest installed
+  // model. Requiring `ggml-tiny-q5_1.bin` specifically made CUDA detection fail
+  // on any install that only downloaded a bigger model.
+  const probeModel = smallestAvailableModel(modelsDir);
+  if (!probeModel) {
+    return Promise.resolve({ gpuDetected: false, cudaInfo: [], probed: true, error: 'No model files found' });
   }
+  const modelPath = path.join(modelsDir, MODEL_FILES[probeModel]);
 
   const probeWav = path.join(binDir, '_gpu_probe.wav');
   try {
@@ -423,9 +467,8 @@ async function runGpuProbeOnce() {
     return;
   }
 
-  const tinyModelPath = path.join(config.WHISPER_MODELS_DIR, 'ggml-tiny-q5_1.bin');
-  if (!fs.existsSync(tinyModelPath)) {
-    gpuProbeResult = { gpuDetected: false, cudaInfo: [], probed: false, error: 'Tiny model not available for probe' };
+  if (!smallestAvailableModel(config.WHISPER_MODELS_DIR)) {
+    gpuProbeResult = { gpuDetected: false, cudaInfo: [], probed: false, error: 'No model files available for probe' };
     return;
   }
 
@@ -434,4 +477,11 @@ async function runGpuProbeOnce() {
   gpuProbePromise = null;
 }
 
-module.exports = { transcribe };
+module.exports = {
+  transcribe,
+  MODEL_FILES,
+  MODEL_PREFERENCE,
+  listAvailableModels,
+  smallestAvailableModel,
+  resolveModelName,
+};

@@ -2542,10 +2542,12 @@ document.getElementById('set-audience-sfx')?.addEventListener('change', emitSett
 
 document.getElementById('more-settings-btn')?.addEventListener('click', () => {
   syncInGameMenu();
+  loadAvailableModels();
   document.getElementById('more-settings-overlay').style.display = 'flex';
 });
 document.getElementById('top-options-btn')?.addEventListener('click', () => {
   syncInGameMenu();
+  loadAvailableModels();
   document.getElementById('more-settings-overlay').style.display = 'flex';
 });
 document.getElementById('more-settings-close')?.addEventListener('click', () => {
@@ -2602,6 +2604,9 @@ document.getElementById('restore-defaults-btn')?.addEventListener('click', () =>
   dubMusicEnabled = true;
   lastDubMusicSetting = true;
   applyMusicVolumes();
+  // Restore Defaults picks `large`; if that model isn't installed, snap back to
+  // one that is (and re-disable anything missing).
+  if (availableModels) setAvailableModels(availableModels);
   saveSettings();
   emitSettings();
 });
@@ -2667,6 +2672,69 @@ function emitSettings() {
     }
   }, 300);
 }
+
+/* ── Whisper model availability ───────────────────── */
+
+// Only models whose .bin is actually present are selectable, so a saved setting
+// can never point at a file that isn't there. `available` arrives best-first.
+let availableModels = null;
+
+function setAvailableModels(models) {
+  // Non-array means the server couldn't inspect a models dir at all (plain node
+  // dev mode). Leave the static list untouched rather than disabling the feature.
+  if (!Array.isArray(models)) return;
+  availableModels = models;
+  const sel = document.getElementById('set-transcribe-model');
+  if (!sel) return;
+  const toggle = document.getElementById('set-transcribe');
+  const hint = document.getElementById('model-missing-hint');
+
+  for (const opt of sel.options) {
+    const base = opt.dataset.baseLabel ?? opt.textContent;
+    opt.dataset.baseLabel = base;
+    const ok = availableModels.includes(opt.value);
+    opt.disabled = !ok;
+    opt.textContent = ok ? base : `${base} — not installed`;
+  }
+
+  if (availableModels.length === 0) {
+    // Nothing to transcribe with: say so instead of letting every dub fail silently.
+    sel.disabled = true;
+    if (toggle) { toggle.checked = false; toggle.disabled = true; }
+    if (hint) hint.style.display = 'block';
+    emitSettings();
+    return;
+  }
+
+  sel.disabled = false;
+  if (toggle) toggle.disabled = false;
+  if (hint) hint.style.display = 'none';
+
+  if (!availableModels.includes(sel.value)) {
+    const was = sel.value;
+    sel.value = availableModels[0];
+    console.warn(`[settings] Whisper model "${was}" is not installed — switched to "${sel.value}"`);
+    emitSettings();
+  }
+}
+
+async function loadAvailableModels() {
+  try {
+    const res = await fetch('/api/transcribe-models', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    setAvailableModels(data.available);
+  } catch {
+    // Keep the static option list (no server = nothing to transcribe with anyway).
+  }
+}
+
+document.getElementById('model-setup-link')?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  if (typeof window.electronAPI !== 'undefined') {
+    await window.electronAPI.rerunSetupWizard();
+  }
+});
 
 /* ── Clip Picker ──────────────────────────────────── */
 
@@ -5030,4 +5098,5 @@ window.addEventListener('beforeunload', (e) => {
 
 loadSettings();
 loadMusicCatalog();
+loadAvailableModels();
 connect();

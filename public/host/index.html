@@ -260,6 +260,10 @@
       <label>Vote Timer (s)</label>
       <input id="set-vote-timer" type="number" min="0" max="120" value="30">
     </div>
+    <div class="setting-row toggle-row">
+      <label>Live Tally</label>
+      <label class="toggle"><input id="set-live" type="checkbox"><span class="slider"></span></label>
+    </div>
     <div class="setting-row pre-game-only">
       <label>Preferred Clip Length (s) <span class="hint-text">0=disabled</span></label>
       <input id="set-pref-length" type="number" min="0" max="120" value="0">
@@ -268,10 +272,6 @@
     <div class="setting-row toggle-row pre-game-only">
       <label>Avoid repeating played clips <span class="setting-hint">Tracks every clip played across games/restarts. Turning off still records plays.</span></label>
       <label class="toggle"><input id="set-avoid-clip-repetition" type="checkbox" checked><span class="slider"></span></label>
-    </div>
-    <div class="setting-row toggle-row">
-      <label>Live Tally</label>
-      <label class="toggle"><input id="set-live" type="checkbox"><span class="slider"></span></label>
     </div>
     <div class="settings-divider pre-game-only">Same Video Mode</div>
     <div class="setting-row pre-game-only">
@@ -301,6 +301,9 @@
         <option value="medium">Medium</option>
         <option value="large" selected>Large</option>
       </select>
+    </div>
+    <div id="model-missing-hint" class="hint hint-warn" style="display:none; margin-top:-4px; margin-bottom:4px;">
+      No whisper models installed. <a href="#" id="model-setup-link" style="color:#4a6fa5">Open Setup Wizard</a>
     </div>
     <div class="setting-row toggle-row">
       <label>CUDA Acceleration</label>
