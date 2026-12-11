@@ -72,8 +72,21 @@ let hostPlaybackRafLoop = null;
 let hostPlaybackControlsTimeout = null;
 let hostAutoStartTimeout = null;
 let hostPlaybackControlsInitialized = false;
+let hostReplayCountdownTimer = null;
+
+function cancelHostReplayCountdown() {
+  if (hostReplayCountdownTimer) {
+    clearInterval(hostReplayCountdownTimer);
+    hostReplayCountdownTimer = null;
+  }
+  const countdownEl = document.getElementById('host-playback-countdown');
+  if (countdownEl) countdownEl.style.display = 'none';
+  const hv = document.getElementById('host-video');
+  if (hv) hv.classList.remove('loading');
+}
 
 function stopHostVideoPlayback() {
+  cancelHostReplayCountdown();
   if (hostAutoStartTimeout) { clearTimeout(hostAutoStartTimeout); hostAutoStartTimeout = null; }
   if (hostPlaybackRafId) { cancelAnimationFrame(hostPlaybackRafId); hostPlaybackRafId = null; }
   hostPlaybackRafLoop = null;
@@ -789,6 +802,14 @@ function renderVoteStatus(votes) {
     }
     for (const item of playbackQueue) {
       if (item.playerId === oldPlayerId) item.playerId = playerId;
+    }
+    // Preserve per-player pack assignments across the socket-id change.
+    // Must happen before renderLobby(), which prunes assignments for ids no longer in gameState.
+    if (oldPlayerId && oldPlayerId !== playerId && playerPackAssignments[oldPlayerId]) {
+      if (!playerPackAssignments[playerId]) {
+        playerPackAssignments[playerId] = playerPackAssignments[oldPlayerId];
+      }
+      delete playerPackAssignments[oldPlayerId];
     }
     gameStateCache = gameState;
     renderGamePlayers(gameState);
@@ -1570,6 +1591,7 @@ function loadSettings() {
       dubMusicVolume = data.dubMusicVolume;
     }
   } catch {}
+  updatePackAssignmentUI();
 }
 
 /* ── Lobby ────────────────────────────────────────── */
@@ -1601,16 +1623,10 @@ function renderLobby(gameState) {
       status.textContent = p.connected ? 'Connected' : 'Disconnected';
       status.className = 'slot-status ' + (p.connected ? 'connected' : 'disconnected');
       const packsEl = slot.querySelector('.slot-packs');
-      const assigned = playerPackAssignments[p.id];
-      if (assigned && assigned.length > 0) {
-        packsEl.innerHTML = emojiToImg(`📦${assigned.length}`);
-        packsEl.className = 'slot-packs assigned';
-      } else {
-        packsEl.innerHTML = emojiToImg(`🌐${selectedPacks.size}`);
-        packsEl.className = 'slot-packs global';
-      }
+      setSlotPackBadge(packsEl, p.id);
       packsEl.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (isSameVideoModeOn()) return;
         openSlotPackPicker(p.id, packsEl);
       });
       const kickBtn = document.createElement('button');
@@ -1629,6 +1645,7 @@ function renderLobby(gameState) {
       slot.querySelector('.slot-packs').textContent = '';
     }
   });
+  updatePackAssignmentUI();
   document.getElementById('start-game-btn').disabled = players.length < 1;
   renderLobbyAudience(gameState);
   renderKickedPlayers(gameState);
@@ -1686,6 +1703,53 @@ function renderKickedPlayers(gameState) {
 
 /* ── Per-Player Pack Assignment ────────────────────── */
 
+// Same Video Mode draws every round from the shared pack selection, so the
+// per-player assignment UI is paused while it is on — not cleared. The badges
+// stay visible (dimmed) so the host can see what is stored, but the picker can
+// not be opened until the mode is switched back off.
+function isSameVideoModeOn() {
+  return !!document.getElementById('set-same-video-mode')?.checked;
+}
+
+function applyPackAssignmentPausedState(packsEl) {
+  const paused = isSameVideoModeOn();
+  packsEl.classList.toggle('paused', paused);
+  if (paused) {
+    packsEl.title = 'Per-player packs are paused while Same Video Mode is on';
+    packsEl.setAttribute('aria-disabled', 'true');
+  } else {
+    packsEl.removeAttribute('title');
+    packsEl.removeAttribute('aria-disabled');
+  }
+}
+
+// Single source of truth for the badge: 📦<count> when a player has packs of
+// their own, 🌐<count> when they fall back to the shared selection.
+function setSlotPackBadge(packsEl, playerId) {
+  if (!packsEl) return;
+  const assigned = playerPackAssignments[playerId];
+  if (assigned && assigned.length > 0) {
+    packsEl.innerHTML = emojiToImg(`📦${assigned.length}`);
+    packsEl.className = 'slot-packs assigned';
+  } else {
+    packsEl.innerHTML = emojiToImg(`🌐${selectedPacks.size}`);
+    packsEl.className = 'slot-packs global';
+  }
+  applyPackAssignmentPausedState(packsEl);
+}
+
+// Applies the paused look to every filled slot. Also closes an already-open
+// picker when the mode is switched on, so nothing can be assigned through it
+// after the fact.
+function updatePackAssignmentUI() {
+  if (isSameVideoModeOn()) closeSlotPackPicker();
+  document.querySelectorAll('#lobby-players .player-slot').forEach((slot) => {
+    if (!slot.classList.contains('filled')) return;
+    const packsEl = slot.querySelector('.slot-packs');
+    if (packsEl) applyPackAssignmentPausedState(packsEl);
+  });
+}
+
 function getPlayerPacks(playerId) {
   return (playerPackAssignments[playerId] && playerPackAssignments[playerId].length > 0)
     ? playerPackAssignments[playerId]
@@ -1697,17 +1761,7 @@ function refreshSlotPackBadges() {
   slots.forEach((slot, i) => {
     const p = players[i];
     if (!p) return;
-    const packsEl = slot.querySelector('.slot-packs');
-    if (packsEl) {
-      const assigned = playerPackAssignments[p.id];
-      if (assigned && assigned.length > 0) {
-        packsEl.innerHTML = emojiToImg(`📦${assigned.length}`);
-        packsEl.className = 'slot-packs assigned';
-      } else {
-        packsEl.innerHTML = emojiToImg(`🌐${selectedPacks.size}`);
-        packsEl.className = 'slot-packs global';
-      }
-    }
+    setSlotPackBadge(slot.querySelector('.slot-packs'), p.id);
   });
 }
 
@@ -1719,6 +1773,9 @@ function closeSlotPackPicker() {
 }
 
 function openSlotPackPicker(playerId, anchorEl) {
+  // Same Video Mode pauses per-player assignment (assignments are kept, not
+  // cleared), so the picker must not open even from a stale handler.
+  if (isSameVideoModeOn()) return;
   closeSlotPackPicker();
   const player = players.find(p => p.id === playerId);
 
@@ -1810,6 +1867,10 @@ function openSlotPackPicker(playerId, anchorEl) {
 }
 
 function getAllNeededPacks() {
+  // Same Video Mode assigns one clip per round from the shared selection, so
+  // paused per-player assignments must not widen the pool (or inflate the
+  // clip budget) — they only come back once the mode is switched off.
+  if (isSameVideoModeOn()) return Array.from(selectedPacks);
   const needed = new Set(selectedPacks);
   for (const pid of Object.keys(playerPackAssignments)) {
     for (const packId of playerPackAssignments[pid]) {
@@ -2407,9 +2468,10 @@ async function refreshPacks() {
 
 // Clip budget for the currently selected packs: how many eligible clips exist,
 // how many of those are still unplayed, and how many the game needs. Fetched
-// from the same pool autoAssignAndStart draws from (getAllNeededPacks, so
-// per-player pack assignments are included), and debounced + sequence-guarded so
-// a slow earlier response can not overwrite a newer one.
+// from the same pool autoAssignAndStart draws from (getAllNeededPacks, which
+// includes per-player pack assignments only while Same Video Mode is off), and
+// debounced + sequence-guarded so a slow earlier response can not overwrite a
+// newer one.
 let packCountToken = 0;
 let packCountTimer = null;
 function updatePackCount() {
@@ -2479,7 +2541,7 @@ document.getElementById('set-rounds')?.addEventListener('change', () => { update
 document.getElementById('set-record-timer')?.addEventListener('change', emitSettings);
 document.getElementById('set-vote-timer')?.addEventListener('change', emitSettings);
 document.getElementById('set-dub-min')?.addEventListener('change', () => { updatePackCount(); emitSettings(); });
-document.getElementById('set-same-video-mode')?.addEventListener('change', () => { updatePackCount(); emitSettings(); });
+document.getElementById('set-same-video-mode')?.addEventListener('change', () => { updatePackCount(); updatePackAssignmentUI(); emitSettings(); });
 document.getElementById('set-avoid-clip-repetition')?.addEventListener('change', () => { updatePackCount(); emitSettings(); });
 document.getElementById('set-live')?.addEventListener('change', emitSettings);
 document.getElementById('set-pref-length')?.addEventListener('change', emitSettings);
@@ -3107,6 +3169,7 @@ document.getElementById('pause-game-btn').addEventListener('click', () => {
     isPaused = true;
     if (playbackAutoTimer) { clearTimeout(playbackAutoTimer); playbackAutoTimer = null; }
     cancelPlaybackCountdown();
+    cancelHostReplayCountdown();
     if (scoreboardCountdown) { clearInterval(scoreboardCountdown); scoreboardCountdown = null; }
     if (playbackRAF) { cancelAnimationFrame(playbackRAF); playbackRAF = null; }
     if (recordingSource) {
@@ -4878,6 +4941,52 @@ function scheduleHostPlaybackTransitions() {
   PlaybackEngine.scheduleDubMuting(hostVideo, hostDubTimings);
 }
 
+// 3-2-1 countdown between automatic host-side replays, mirroring the
+// playback phase's between-clips countdown so the restart isn't a hard cut.
+function startHostReplayCountdown() {
+  const video = hostVideo;
+  if (!video) return;
+
+  cancelHostReplayCountdown();
+  video.pause();
+  video.currentTime = 0;
+  video.classList.add('loading');
+
+  const countdownEl = document.getElementById('host-playback-countdown');
+  const countdownNumber = document.getElementById('host-playback-countdown-number');
+  if (!countdownEl || !countdownNumber) {
+    // Overlay missing — fall back to the old instant replay rather than stall.
+    video.classList.remove('loading');
+    video.play();
+    scheduleHostPlaybackTransitions();
+    hostPlaybackRafLoop = hostMonitorPlaybackPosition();
+    if (hostPlaybackRafLoop) hostPlaybackRafLoop();
+    return;
+  }
+
+  countdownEl.style.display = 'flex';
+  countdownNumber.textContent = '3';
+  let count = 3;
+  hostReplayCountdownTimer = setInterval(() => {
+    count--;
+    if (count > 0) {
+      countdownNumber.textContent = count;
+      return;
+    }
+    clearInterval(hostReplayCountdownTimer);
+    hostReplayCountdownTimer = null;
+    countdownEl.style.display = 'none';
+    video.classList.remove('loading');
+    if (!hostVideo) return;
+    hostVideo.play();
+    scheduleHostPlaybackTransitions();
+    const pauseBtn = document.getElementById('host-playback-pause-btn');
+    if (pauseBtn) pauseBtn.innerHTML = emojiToImg('⏸ Pause');
+    hostPlaybackRafLoop = hostMonitorPlaybackPosition();
+    if (hostPlaybackRafLoop) hostPlaybackRafLoop();
+  }, 1000);
+}
+
 function hostMonitorPlaybackPosition() {
   if (!hostVideo) return null;
   const subtitlesEl = document.getElementById('host-playback-subtitles');
@@ -4887,11 +4996,8 @@ function hostMonitorPlaybackPosition() {
       hostVideoPlayCount++;
       
       if (hostVideoPlayCount < hostVideoReplayCount) {
-        // Auto-replay
-        hostVideo.currentTime = 0;
-        hostVideo.play();
-        scheduleHostPlaybackTransitions();
-        hostPlaybackRafId = requestAnimationFrame(check);
+        // Auto-replay after the same 3s countdown the playback phase uses
+        startHostReplayCountdown();
       } else {
         // All replays done, show "Start Dub Phase" button and auto-advance after 3s
         document.getElementById('host-start-dub-btn').style.display = 'inline-block';
@@ -4960,6 +5066,8 @@ function initHostPlaybackControls() {
 
   // Pause/Resume
   pauseBtn?.addEventListener('click', () => {
+    // Clicking during the between-play countdown skips the wait and starts now.
+    cancelHostReplayCountdown();
     if (video.paused || video.ended) {
       if (video.ended) video.currentTime = 0;
       video.play();
@@ -4988,6 +5096,7 @@ function initHostPlaybackControls() {
 
   // Replay
   replayBtn?.addEventListener('click', () => {
+    cancelHostReplayCountdown();
     video.currentTime = 0;
     video.play();
     scheduleHostPlaybackTransitions();
@@ -5001,6 +5110,7 @@ function initHostPlaybackControls() {
 
   // Progress bar seek
   progressInput?.addEventListener('input', () => {
+    cancelHostReplayCountdown();
     if (video.duration) {
       video.currentTime = (progressInput.value / 100) * video.duration;
       scheduleHostPlaybackTransitions();

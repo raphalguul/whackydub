@@ -495,6 +495,9 @@ html.show-scrollbar::-webkit-scrollbar-thumb { background: var(--surface2); bord
 .player-slot .slot-packs.global:hover { border-color: var(--surface2); }
 .player-slot .slot-packs.assigned { color: var(--primary); border: 1px solid var(--primary); background: rgba(255,107,53,.1); }
 .player-slot .slot-packs.assigned:hover { background: rgba(255,107,53,.2); }
+.player-slot .slot-packs.paused { opacity: .4; filter: grayscale(1); cursor: not-allowed; }
+.player-slot .slot-packs.global.paused:hover { border-color: transparent; background: none; }
+.player-slot .slot-packs.assigned.paused:hover { background: rgba(255,107,53,.1); }
 .player-slot .kick-btn {
   background: transparent;
   border: 1px solid var(--red);

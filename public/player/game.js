@@ -535,7 +535,7 @@ socket.on('same-video-phase', (data) => {
 
   // If dub-phase already told us to record but the clip data wasn't here yet,
   // start recording now instead of dropping back to the waiting screen.
-  if (pendingSameVideoRecord && gameStateCache?.settings?.sameVideoMode) {
+  if (pendingSameVideoRecord) {
     pendingSameVideoRecord = false;
     beginSameVideoRecording();
     return;
