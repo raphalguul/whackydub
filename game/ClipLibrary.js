@@ -173,17 +173,15 @@ class ClipLibrary {
 
   /**
    * Synchronously restore packs from the pack-index cache. Fast (no SRT
-   * parsing, no per-pack mtime checks beyond the cached source mtime), so the
-   * server can serve cached data immediately while a full scan refreshes it
-   * in the background.
+   * parsing; each pack is validated against its own cached videoclips/subtitles
+   * dir mtimes), so the server can serve cached data immediately while a full
+   * scan refreshes it in the background.
    * @returns {number} Number of packs restored (0 if no usable cache)
    */
   tryRestoreCache() {
     const cachedIndex = this._loadPackIndex();
     if (!cachedIndex || !Array.isArray(cachedIndex.packs) || cachedIndex.packs.length === 0) return 0;
 
-    const cacheBySource = new Map();
-    for (const s of cachedIndex.sources || []) cacheBySource.set(`${s.type}|${s.path}`, s);
     const cacheByPackId = new Map();
     for (const p of cachedIndex.packs || []) cacheByPackId.set(p.id, p);
 
@@ -193,9 +191,6 @@ class ClipLibrary {
 
     for (const source of this.sources) {
       if (!source.path) continue;
-      const cachedSource = cacheBySource.get(`${source.type}|${source.path}`);
-      const sourceMtime = this._getFileMtimeMs(source.path);
-      if (!cachedSource || sourceMtime === null || cachedSource.mtimeMs !== sourceMtime) continue;
 
       const prefix = SOURCE_PREFIX[source.type] || source.type;
       let packDirs = [];
@@ -232,11 +227,13 @@ class ClipLibrary {
   }
 
   /**
-   * Build the clip library. Restores packs from the pack-index cache when
-   * source mtimes match, otherwise re-scans the pack directories and parses
-   * SRT files. Yields to the event loop periodically and reports progress so
-   * the loading UI can show live feedback. Results are swapped in atomically
-   * so callers never observe a half-built library.
+   * Build the clip library. Packs whose cached videoclips/subtitles dir mtimes
+   * still match are restored from the pack-index cache; anything new or changed
+   * is re-scanned and its SRTs re-parsed. Per-pack validation (rather than a
+   * whole-source mtime) means installing one Workshop pack only costs a scan of
+   * that pack. Yields to the event loop periodically and reports progress so the
+   * loading UI can show live feedback. Results are swapped in atomically so
+   * callers never observe a half-built library.
    * @param {{ onProgress?: (p: { phase: string, current: number, total: number, detail: string|null }) => void }} [opts]
    * @returns {Promise<{ totalPacks: number, totalClips: number }>}
    */
@@ -251,10 +248,8 @@ class ClipLibrary {
     };
 
     const cachedIndex = this._loadPackIndex();
-    const cacheBySource = new Map();
     const cacheByPackId = new Map();
     if (cachedIndex) {
-      for (const s of cachedIndex.sources || []) cacheBySource.set(`${s.type}|${s.path}`, s);
       for (const p of cachedIndex.packs || []) cacheByPackId.set(p.id, p);
     }
     let restoredPacks = 0;
@@ -313,15 +308,15 @@ class ClipLibrary {
 
       const displayName = source.type === 'base-game' ? 'What the Dub Base Game' : null;
 
-      const cachedSource = cacheBySource.get(`${source.type}|${source.path}`);
-      const sourceMtime = this._getFileMtimeMs(source.path);
-      const cacheUsable = cachedSource && sourceMtime !== null && cachedSource.mtimeMs === sourceMtime;
-
-      let pack = null;
-      if (cacheUsable) {
-        pack = this._tryRestorePack(cacheByPackId.get(compoundId), compoundId, fullPath, source.type, displayName);
-        if (pack) restoredPacks++;
-      }
+      // Try the cached metadata for THIS pack first. _tryRestorePack validates
+      // the pack's own videoclips/subtitles dir mtimes, which is the only thing
+      // that can change its clips — so a new/removed pack must not invalidate
+      // the cache of every sibling pack. Installing one Workshop pack used to
+      // change the source dir mtime and force a full re-parse of the whole
+      // library (~10s for 200+ packs), which is what made the pack list feel
+      // stuck right after an install.
+      let pack = this._tryRestorePack(cacheByPackId.get(compoundId), compoundId, fullPath, source.type, displayName);
+      if (pack) restoredPacks++;
       if (!pack) {
         pack = this._scanPack(compoundId, fullPath, source.type, displayName);
       }

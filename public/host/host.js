@@ -40,9 +40,17 @@ let dubTimerInterval = null;
 let playerPackAssignments = {}; // playerId -> [packId, ...]
 let waitingOnSteam = new Set();
 let watchingForRemoval = new Set();
-let _installRetries = new Map();
+// When each Steam wait started, so a card can never keep the hourglass (or the
+// "Removing..." shroud) forever if Steam never delivers the change. Waiting
+// cards are pointer-events:none, so without a deadline a failed subscription
+// leaves the pack permanently unclickable.
+const STEAM_WAIT_TIMEOUT_MS = 10 * 60 * 1000;
+let _installStartedAt = new Map();
+let _removalStartedAt = new Map();
 let _actionPackId = null;
 let _steamPollTimer = null;
+let _refreshPacksPromise = null;
+let _packUiBound = false;
 let scoreboardCountdown = null;
 let isPaused = false;
 let recordingSource = null;
@@ -295,6 +303,11 @@ function showScreen(id) {
   if (id === 'screen-lobby') {
     document.documentElement.classList.add('show-scrollbar');
     document.body.style.overflow = 'auto';
+    // The Steam install watcher is paused while the host is out of the lobby
+    // (a mid-game rescan is undesirable), but a pack subscribed to before/during
+    // the game must still be detected when they come back — otherwise its
+    // hourglass card stays waiting forever.
+    startSteamPoll();
   } else {
     document.documentElement.classList.remove('show-scrollbar');
     document.body.style.overflow = 'hidden';
@@ -2125,6 +2138,7 @@ function removeInstalledPack(pid) {
   a.href = 'steam://url/CommunityFilePage/' + (pid.startsWith('ws:') ? pid.slice(3) : pid);
   a.click();
   watchingForRemoval.add(pid);
+  _removalStartedAt.set(pid, Date.now());
   renderPackList(document.getElementById('pack-filter').value);
   updatePackCount();
 }
@@ -2186,12 +2200,14 @@ function renderPackList(filterText) {
       html += `<div class="pack-card installed removing" data-pid="${p.id}"><div class="pack-thumb">🎬</div><div class="pack-info"><div class="pack-name">Removing...</div><div class="pack-count">${p.clipCount} clips</div></div></div>`;
     } else {
       const sel = selectedPacks.has(p.id) ? ' selected' : '';
-      const waiting = waitingOnSteam.has(p.id) ? ' waiting' : '';
+      // Never paint the "waiting on Steam" hourglass on a card the catalog
+      // already reports as installed. `waitingOnSteam` can be stale (the poll is
+      // paused outside the lobby), and an installed pack is by definition done.
       const thumb = p.previewUrl
         ? `<img class="pack-thumb" src="${p.previewUrl}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="pack-thumb" style="display:none">🎬</div>`
         : `<div class="pack-thumb">🎬</div>`;
       const creatorTitle = p.creator ? ` title="Created by ${esc(p.creator)}"` : '';
-      html += `<div class="pack-card installed${sel}${waiting}" data-pid="${p.id}"${creatorTitle}>${thumb}<div class="pack-info"><div class="pack-name">${esc(p.name)}</div><div class="pack-count">${p.clipCount} clips</div></div></div>`;
+      html += `<div class="pack-card installed${sel}" data-pid="${p.id}"${creatorTitle}>${thumb}<div class="pack-info"><div class="pack-name">${esc(p.name)}</div><div class="pack-count">${p.clipCount} clips</div></div></div>`;
     }
   }
 
@@ -2327,6 +2343,7 @@ function renderPackList(filterText) {
 
 function loadPacks() {
   initPackPresets();
+  bindPackUiOnce();
   fetch('/api/clips/catalog')
     .then(r => r.json())
     .then(packs => {
@@ -2346,6 +2363,14 @@ function loadPacks() {
       updatePackCount();
       startSteamPoll();
     });
+}
+
+// Static pack-panel listeners are bound exactly once. loadPacks() runs again for
+// every game (game-created and when the lobby is shown after a game), and
+// re-adding these used to stack duplicate handlers on every game.
+function bindPackUiOnce() {
+  if (_packUiBound) return;
+  _packUiBound = true;
 
   document.getElementById('pack-filter').addEventListener('input', (e) => {
     renderPackList(e.target.value);
@@ -2391,7 +2416,23 @@ function openSteamWorkshop(workshopId) {
   a.href = 'steam://url/CommunityFilePage/' + numericId;
   a.click();
   waitingOnSteam.add(workshopId);
+  _installStartedAt.set(workshopId, Date.now());
   renderPackList(document.getElementById('pack-filter').value);
+}
+
+function clearSteamWait(id, { select = false } = {}) {
+  waitingOnSteam.delete(id);
+  _installStartedAt.delete(id);
+  if (select) selectedPacks.add(id);
+}
+
+function clearRemovalWatch(id) {
+  watchingForRemoval.delete(id);
+  _removalStartedAt.delete(id);
+}
+
+function steamWaitExpired(startedAt) {
+  return !!startedAt && (Date.now() - startedAt) > STEAM_WAIT_TIMEOUT_MS;
 }
 
 function startSteamPoll() {
@@ -2400,43 +2441,44 @@ function startSteamPoll() {
     if (waitingOnSteam.size === 0 && watchingForRemoval.size === 0) return;
     let changed = false;
 
-    for (const id of waitingOnSteam) {
+    // Iterate a copy: the set is mutated while awaiting the fetch below.
+    for (const id of [...waitingOnSteam]) {
+      if (steamWaitExpired(_installStartedAt.get(id))) {
+        clearSteamWait(id);
+        changed = true;
+        continue;
+      }
       try {
         const res = await fetch('/api/pack-installed/' + id).then(r => r.json());
-        if (res.installed) {
-          if (res.ready) {
-            _installRetries.delete(id);
-            waitingOnSteam.delete(id);
-            selectedPacks.add(id);
-            saveSelectedPacks();
-            changed = true;
-          } else {
-            const retries = (_installRetries.get(id) || 0) + 1;
-            if (retries < 60) {
-              _installRetries.set(id, retries);
-            } else {
-              _installRetries.delete(id);
-              waitingOnSteam.delete(id);
-              selectedPacks.add(id);
-              saveSelectedPacks();
-              changed = true;
-            }
-          }
+        if (res.installed && res.ready) {
+          clearSteamWait(id, { select: true });
+          saveSelectedPacks();
+          changed = true;
         }
       } catch {}
     }
 
-    for (const id of watchingForRemoval) {
+    for (const id of [...watchingForRemoval]) {
+      if (steamWaitExpired(_removalStartedAt.get(id))) {
+        clearRemovalWatch(id);
+        changed = true;
+        continue;
+      }
       try {
         const res = await fetch('/api/pack-installed/' + id).then(r => r.json());
         if (!res.installed) {
-          watchingForRemoval.delete(id);
+          clearRemovalWatch(id);
           changed = true;
         }
       } catch {}
     }
 
     if (changed) {
+      // Re-render from the state change first (drops the hourglass / "Removing"
+      // shroud immediately), then refresh the catalog + clip library. The rescan
+      // can take a while on a big library and must not gate the icon.
+      renderPackList(document.getElementById('pack-filter')?.value || '');
+      updatePackCount();
       refreshPacks().catch(() => {});
     }
   }, 5000);
@@ -2450,11 +2492,32 @@ function stopSteamPoll() {
 }
 
 async function refreshPacks() {
+  // The Steam poll, the Refresh button, and a post-install detection can all
+  // ask for a rescan at the same time; one catalog refresh at a time is enough
+  // (and avoids two concurrent /api/clips/rescan runs racing on the pack index).
+  if (_refreshPacksPromise) return _refreshPacksPromise;
+  _refreshPacksPromise = doRefreshPacks().finally(() => { _refreshPacksPromise = null; });
+  return _refreshPacksPromise;
+}
+
+async function doRefreshPacks() {
   const filterVal = document.getElementById('pack-filter')?.value || '';
   await fetch('/api/clips/rescan', { method: 'POST' });
   const packs = await fetch('/api/clips/catalog').then(r => r.json());
   allPacks = packs;
   const freshInstalled = new Set(packs.filter(p => p.installed).map(p => p.id));
+  // Self-heal stale Steam waiters from the catalog. This is what makes the
+  // Refresh button (and the poll's post-install refresh) clear a stuck card
+  // even if the watcher timer was dead while the pack finished installing.
+  for (const id of [...waitingOnSteam]) {
+    const pack = packs.find(p => p.id === id);
+    if (pack && pack.installed && pack.clipCount > 0) {
+      clearSteamWait(id, { select: true });
+    }
+  }
+  for (const id of [...watchingForRemoval]) {
+    if (!freshInstalled.has(id)) clearRemovalWatch(id);
+  }
   for (const pid of Object.keys(playerPackAssignments)) {
     playerPackAssignments[pid] = playerPackAssignments[pid].filter(id => freshInstalled.has(id));
     if (playerPackAssignments[pid].length === 0) delete playerPackAssignments[pid];
@@ -2462,6 +2525,7 @@ async function refreshPacks() {
   for (const id of [...selectedPacks]) {
     if (!freshInstalled.has(id)) selectedPacks.delete(id);
   }
+  saveSelectedPacks();
   renderPackList(filterVal);
   updatePackCount();
 }
