@@ -2143,14 +2143,27 @@ function removeInstalledPack(pid) {
   updatePackCount();
 }
 
+// Right-click → "Unlock Repetition". Exactly one prompt: the in-page confirm
+// below. Once answered (either way) nothing else is asked — the pack's
+// repetition lock is cleared without a success dialog and the lobby drops back
+// to its normal pack list. Only genuine failures surface a second dialog; a
+// silent no-op is what made this action look dead when it used a native
+// `window.prompt` for the host secret that Electron cannot display.
 async function clearPackHistory(pid) {
   const pack = allPacks.find(p => p.id === pid);
   const name = pack ? pack.name : pid;
+
+  // Leave action-mode immediately so the lobby is back to its normal list
+  // behind the confirm dialog (and stays there if the host cancels).
+  _actionPackId = null;
+  renderPackList(document.getElementById('pack-filter').value);
+
   const ok = await wdConfirm(
     `Clear every played clip from "${name}"? Those clips can be picked again in future games.`,
     'Unlock Repetition'
   );
   if (!ok) return;
+
   if (!socket || !socket.connected) {
     await wdAlert('Not connected to the host server.', 'Unlock Repetition');
     return;
@@ -2170,14 +2183,8 @@ async function clearPackHistory(pid) {
       const prefix = pid.endsWith('/') ? pid : `${pid}/`;
       gameStateCache.usedClipIds = gameStateCache.usedClipIds.filter(id => !String(id).startsWith(prefix));
     }
+    // Refreshes the clip budget with the newly unplayed clips.
     updatePackCount();
-    const n = res.removed || 0;
-    await wdAlert(
-      n > 0
-        ? `Cleared ${n} played clip${n === 1 ? '' : 's'} from "${name}".`
-        : `"${name}" had no played clips to clear.`,
-      'Unlock Repetition'
-    );
   });
 }
 
