@@ -628,13 +628,11 @@ async function startAudienceSfxRecordPhase(type) {
   const statusEl = document.getElementById('record-status');
   const subtitlesEl = document.getElementById('subtitles-overlay');
   const watchAgainBtn = document.getElementById('watch-again-btn');
-  const modeToggleEl = document.getElementById('mode-toggle');
   const videoEl = document.getElementById('clip-video');
   const recordBtnInner = document.getElementById('record-btn');
 
   if (subtitlesEl) subtitlesEl.style.display = 'none';
   if (watchAgainBtn) watchAgainBtn.style.display = 'none';
-  if (modeToggleEl) modeToggleEl.style.display = 'none';
   if (videoEl) videoEl.style.display = 'none';
   if (recordBtnInner) recordBtnInner.style.display = 'none';
 

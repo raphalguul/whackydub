@@ -131,6 +131,11 @@ class GameState {
     this.players = [];
     this.audience = [];
     this.hostId = null;
+    // Pause is a per-phase concept, written/cleared by the pause-game and
+    // resume-game handlers in server.js. Declared here so resetForLobby() can
+    // reliably clear it — a pause that survives a reset makes every transition
+    // guard in server.js refuse to advance the next game.
+    this._paused = false;
     this.settings = {
       rounds: config.DEFAULT_ROUNDS,
       recordTimer: config.DEFAULT_RECORD_TIMER,
@@ -772,6 +777,11 @@ class GameState {
     const customEmojiNames = this.customEmojiPool.map(e => e.name);
     this.availableEmojis = new Set([...customEmojiNames, ...EMOJI_POOL, SECRET_EMOJI, KIMBO_EMOJI, DIB_EMOJI, AGWITCH_EMOJI, FROG_EMOJI, DUKE_EMOJI]);
     delete this._pendingPauseRequest;
+    // A pause belongs to a phase. Clear it (and its saved countdown) on the way
+    // back to the lobby / a new game so it can never leak into the next game.
+    this._paused = false;
+    delete this._pausedRemaining;
+    delete this._pausedPhase;
     this._pauseRequestDenied = new Set();
     for (const p of this.players) {
       p.score = 0;
@@ -791,6 +801,11 @@ class GameState {
     const customEmojiNames = this.customEmojiPool.map(e => e.name);
     this.availableEmojis = new Set([...customEmojiNames, ...EMOJI_POOL, SECRET_EMOJI, KIMBO_EMOJI, DIB_EMOJI, AGWITCH_EMOJI, FROG_EMOJI, DUKE_EMOJI]);
     delete this._pendingPauseRequest;
+    // A pause belongs to a phase. Clear it (and its saved countdown) on the way
+    // back to the lobby / a new game so it can never leak into the next game.
+    this._paused = false;
+    delete this._pausedRemaining;
+    delete this._pausedPhase;
     this._pauseRequestDenied = new Set();
     for (const p of this.players) {
       p.score = 0;

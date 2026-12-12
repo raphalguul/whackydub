@@ -168,9 +168,9 @@ function updateRoomCodeDisplay() {
 
 function updatePauseButtons(isPaused) {
   const text = isPaused ? '▶ Resume' : '⏸ Pause';
-  const floatingBtn = document.getElementById('pause-game-btn');
+  const pauseBtn = document.getElementById('pause-game-btn');
   const playbackBtn = document.getElementById('playback-pause-btn');
-  if (floatingBtn) floatingBtn.textContent = text;
+  if (pauseBtn) pauseBtn.textContent = text;
   if (playbackBtn) playbackBtn.textContent = text;
 }
 
@@ -2239,34 +2239,7 @@ function renderPackList(filterText) {
         if (!label) return;
         if (pack.installed) {
           if (label.textContent.trim() === 'Unlock Repetition') {
-            const ok = window.confirm(
-              `Clear every played clip from "${pack.name}"? Those clips can be picked again in future games.`
-            );
-            if (!ok) return;
-            if (!socket || !socket.connected) {
-              window.alert('Not connected to the host server.');
-              return;
-            }
-            // Simple inline clear - get secret and emit
-            // We need to fetch host secret; for simplicity, use a prompt
-            const secret = window.prompt('Enter host secret to clear repetition lock:', '');
-            if (!secret) return;
-            socket.emit('clear-pack-history', { packId: pid, secret }, async (res) => {
-              if (!res || res.error) {
-                window.alert(res?.error || 'Could not clear the repetition lock.');
-                return;
-              }
-              if (Array.isArray(res.clipPlayHistory)) clipHistory = res.clipPlayHistory;
-              if (gameStateCache && Array.isArray(gameStateCache.usedClipIds)) {
-                const prefix = pid.endsWith('/') ? pid : `${pid}/`;
-                gameStateCache.usedClipIds = gameStateCache.usedClipIds.filter(id => !String(id).startsWith(prefix));
-              }
-              updatePackCount();
-              const n = res.removed || 0;
-              window.alert(
-                n > 0 ? `Cleared ${n} played clip${n === 1 ? '' : 's'} from "${pack.name}".` : `"${pack.name}" had no played clips to clear.`
-              );
-            });
+            clearPackHistory(pid);
           } else {
             removeInstalledPack(pid);
           }
@@ -3198,12 +3171,16 @@ document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) return;
   e.preventDefault();
+  // Only fire a button that is actually rendered. A hidden screen leaves its
+  // children's own `style.display` untouched, so testing that alone let Space
+  // click the off-screen playback pause button from the lobby.
+  const visible = (el) => !!el && el.getClientRects().length > 0;
   const btn = document.getElementById('pause-game-btn');
   const playbackBtn = document.getElementById('playback-pause-btn');
   const hostPlaybackBtn = document.getElementById('host-playback-pause-btn');
-  if (btn && btn.style.display !== 'none') btn.click();
-  else if (playbackBtn && playbackBtn.style.display !== 'none') playbackBtn.click();
-  else if (hostPlaybackBtn && hostPlaybackBtn.style.display !== 'none' && hostPlaybackBtn.offsetParent !== null) hostPlaybackBtn.click();
+  if (visible(btn)) btn.click();
+  else if (visible(playbackBtn)) playbackBtn.click();
+  else if (visible(hostPlaybackBtn)) hostPlaybackBtn.click();
 });
 
 document.getElementById('pause-game-btn').addEventListener('click', () => {

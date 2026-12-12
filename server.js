@@ -269,7 +269,6 @@ const noCache = {
 };
 app.use('/player', express.static(path.join(__dirname, 'public', 'player'), noCache));
 hostApp.use('/host', express.static(path.join(__dirname, 'public', 'host'), noCache));
-app.use('/lib', express.static(path.join(__dirname, 'public', 'lib'), noCache));
 app.use('/recordings', express.static(config.RECORDINGS_DIR));
 // NOTE: exports/ is deliberately NOT served over HTTP. Nothing ever requests it
 // (the host opens exported files from disk); publishing it only exposed finished
@@ -3622,7 +3621,14 @@ io.on('connection', (socket) => {
   socket.on('end-voting', ({ roomCode }, callback) => {
     const game = games.get(roomCode);
     if (!game || game.hostId !== socket.id) return callback?.({ error: 'Unauthorized' });
-    if (game._paused) return callback?.({ error: 'Game is paused' });
+    // Ending the phase is an explicit host action, so it must always work. It
+    // also clears any lingering pause — including the silent one Replay Clips
+    // uses to freeze the timer while the host re-watches the dubs. Without this,
+    // Replay Clips → End Voting silently did nothing (end-voting was rejected
+    // while `_paused`) and the round could not be ended from that screen.
+    game._paused = false;
+    delete game._pausedRemaining;
+    delete game._pausedPhase;
 
     clearGameTimers(roomCode);
     const results = game.calculateResults();
@@ -3878,9 +3884,17 @@ io.on('connection', (socket) => {
     callback(game ? { exists: true, gameState: game.toPublic() } : { exists: false });
   });
 
+  // Pausing only makes sense while a timed phase is running. Accept it during
+  // DUB / PLAYBACK / VOTING and reject it anywhere else (LOBBY, RESULTS, AWARDS,
+  // GAME_OVER), so a stray Space press or a stale client can never leave
+  // `_paused` set with no timer to resume — which would then block every
+  // transition guard on the next phase/game.
+  const PAUSABLE_STATES = new Set([STATES.DUB, STATES.PLAYBACK, STATES.VOTING]);
+
   socket.on('pause-game', ({ roomCode, silent }) => {
     const game = games.get(roomCode);
     if (!game || game.hostId !== socket.id) return;
+    if (!PAUSABLE_STATES.has(game.state)) return;
 
     clearGameTimers(roomCode);
     game._paused = true;

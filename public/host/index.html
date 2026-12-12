@@ -153,7 +153,6 @@
       </div>
       <div class="playback-controls-bar" id="host-playback-controls">
         <button id="host-playback-pause-btn" class="btn btn-warning">⏸ Pause</button>
-        <button id="host-playback-back-btn" class="btn btn-secondary" style="display:none">◀ Back</button>
         <button id="host-playback-skip-btn" class="btn btn-secondary">⏭ Skip</button>
         <button id="host-playback-replay-btn" class="btn btn-secondary">🔄 Replay</button>
         <button id="host-start-dub-btn" class="btn btn-primary" style="display:none">Start Dub Phase</button>
@@ -170,9 +169,6 @@
 <!-- PLAYBACK (full screen) -->
 <div id="screen-playback" class="screen">
   <div class="playback-box">
-    <div class="playback-header">
-      <span id="playback-player-name" class="playback-name"></span>
-    </div>
     <div id="playback-voting-status" class="playback-voting-status" style="display:none">
       <span class="playback-voting-phase" id="playback-voting-phase">🗳 Voting Phase</span>
       <span class="playback-voting-timer" id="playback-voting-timer"></span>
@@ -207,7 +203,6 @@
 <div id="screen-results" class="screen">
   <div class="results-box-wide">
     <div class="results-header">
-      <div class="room-badge" id="results-room-code"></div>
       <div class="round-badge" id="results-round-host">Round X Results</div>
     </div>
     <div class="results-main">
@@ -404,7 +399,7 @@
       <span class="room-code-label">Room Code: </span>
       <span id="top-bar-room-code"></span>
     </div>
-    <div class="top-bar-center" id="top-bar-info">
+    <div class="top-bar-center">
       <span class="game-phase" id="game-phase" style="display:none"></span>
       <span class="game-round" id="game-round" style="display:none"></span>
       <span id="lobby-url" class="lobby-url"></span>
@@ -426,9 +421,6 @@
     <button class="btn btn-secondary" onclick="document.getElementById('players-modal').style.display='none'">Close</button>
   </div>
 </div>
-
-<!-- FLOATING PAUSE BUTTON -->
-<button id="pause-game-btn" class="btn btn-sm btn-warning pause-float-btn" style="display:none">⏸ Pause</button>
 
 <!-- PAUSED OVERLAY -->
 <div id="paused-overlay" class="paused-overlay" style="display:none">

@@ -647,7 +647,6 @@ html.show-scrollbar::-webkit-scrollbar-thumb { background: var(--surface2); bord
 }
 .game-room-code { color: var(--text-dim); font-size: 1rem; }
 .playback-room-code { color: var(--text-dim); font-size: 1rem; }
-.room-badge { color: var(--text-dim); font-size: 1rem; }
 .game-timer { color: var(--yellow); font-weight: 700; font-size: 1.7rem; }
 
 .game-players {
@@ -788,18 +787,6 @@ html.show-scrollbar::-webkit-scrollbar-thumb { background: var(--surface2); bord
   flex-direction: column;
   background: #000;
 }
-.playback-header {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10;
-  display: flex;
-  gap: 20px;
-  font-size: 1.3rem;
-  color: var(--text);
-}
-.playback-name { font-weight: 700; }
 .playback-voting-status {
   display: flex;
   gap: 16px;
@@ -1128,10 +1115,6 @@ html.show-scrollbar::-webkit-scrollbar-thumb { background: var(--surface2); bord
 .lobby-url.url-long { font-size: 0.7rem; }
 .lobby-url.url-very-long { font-size: 0.6rem; }
 
-
-.pause-float-btn {
-  z-index: 9998;
-}
 
 /* ── Paused Overlay ─────────────────────── */
 
