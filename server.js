@@ -44,7 +44,7 @@ function diagError(message) {
 }
 
 // Bump whenever the normalization chain changes so stale cached output is wiped once on boot
-const NORMALIZE_CHAIN_VERSION = 2;
+const NORMALIZE_CHAIN_VERSION = 3;
 
 async function startServer(options = {}) {
 const isLocalMode = options.local || process.argv.includes('--local') || process.env.LOCAL_MODE === 'true';
@@ -931,11 +931,17 @@ function runFfmpegPass(args) {
   });
 }
 
+// Optional channel-layout downmix applied before both the measurement and encode passes
+// so loudnorm measures the exact signal that gets delivered.
+function withPreFilter(preFilter, chain) {
+  return preFilter ? `${preFilter},${chain}` : chain;
+}
+
 // First pass of constant-gain normalization: apply the same pre-compressor the encode chain
 // uses, then let loudnorm measure the signal (prints a JSON summary to stderr).
-function measureLoudness(inputPath, targetLufs) {
+function measureLoudness(inputPath, targetLufs, preFilter = '') {
   const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null';
-  const af = `acompressor=threshold=0.251:ratio=2.0:attack=10:release=100,loudnorm=I=${targetLufs}:LRA=7:TP=-1:linear=false:print_format=json`;
+  const af = withPreFilter(preFilter, `acompressor=threshold=0.251:ratio=2.0:attack=10:release=100,loudnorm=I=${targetLufs}:LRA=7:TP=-1:linear=false:print_format=json`);
   return (async () => {
     const { code, stderr } = await runFfmpegPass(['-i', inputPath, '-vn', '-sn', '-dn', '-af', af, '-f', 'null', nullDevice]);
     if (code !== 0) return null;
@@ -963,25 +969,25 @@ function measureLoudness(inputPath, targetLufs) {
 // Second-pass filter: loudnorm with linear=true and the measured values applies a CONSTANT
 // gain (no time-varying ramp), so quiet clips can't climb past the target. Falls back to the
 // old dynamic chain if measurement failed.
-function buildConstantGainFilter(targetLufs, measured) {
+function buildConstantGainFilter(targetLufs, measured, preFilter = '') {
   let loudnorm = `loudnorm=I=${targetLufs}:LRA=7:TP=-1:linear=false`;
   if (measured) {
     const q = (v) => Number(Number(v).toFixed(3));
     loudnorm = `loudnorm=I=${targetLufs}:LRA=7:TP=-1:linear=true:measured_I=${q(measured.measured_I)}:measured_LRA=${q(measured.measured_LRA)}:measured_TP=${q(measured.measured_TP)}:measured_thresh=${q(measured.measured_thresh)}:offset=${q(measured.target_offset)}`;
   }
-  return `acompressor=threshold=0.251:ratio=2.0:attack=10:release=100,${loudnorm},alimiter=limit=0.95:attack=5:release=50`;
+  return withPreFilter(preFilter, `acompressor=threshold=0.251:ratio=2.0:attack=10:release=100,${loudnorm},alimiter=limit=0.95:attack=5:release=50`);
 }
 
 // Measured two-pass constant-gain normalization shared by recordings, host clips, and the
 // compressor so every normalized audio source uses the exact same chain.
-async function normalizeAudio({ inputPath, outputPath, targetLufs, extraArgs = [] }) {
-  const measured = await measureLoudness(inputPath, targetLufs);
+async function normalizeAudio({ inputPath, outputPath, targetLufs, extraArgs = [], preFilter = '' }) {
+  const measured = await measureLoudness(inputPath, targetLufs, preFilter);
   if (measured) {
-    const { code } = await runFfmpegPass(['-i', inputPath, '-af', buildConstantGainFilter(targetLufs, measured), ...extraArgs, '-y', outputPath]);
+    const { code } = await runFfmpegPass(['-i', inputPath, '-af', buildConstantGainFilter(targetLufs, measured, preFilter), ...extraArgs, '-y', outputPath]);
     if (code === 0 && fs.existsSync(outputPath)) return { success: true, measured };
   }
   // Fallback: single-pass dynamic chain (normalization still applies, just no constant gain)
-  const { code } = await runFfmpegPass(['-i', inputPath, '-af', buildConstantGainFilter(targetLufs, null), ...extraArgs, '-y', outputPath]);
+  const { code } = await runFfmpegPass(['-i', inputPath, '-af', buildConstantGainFilter(targetLufs, null, preFilter), ...extraArgs, '-y', outputPath]);
   if (code === 0 && fs.existsSync(outputPath)) return { success: true, measured: null };
   return { success: false };
 }
@@ -1053,7 +1059,11 @@ async function normalizeHostClip(clip, settings) {
     inputPath: clip.videoPath,
     outputPath,
     targetLufs,
-    extraArgs: ['-ar', '44100', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '64k'],
+    // Downmix 5.1 sources (e.g. The Office packs) before loudnorm and AAC: keeping 6
+    // channels at 64k starves each channel (~10k) and pushes true peak past 0 dBFS.
+    // aformat's stereo|mono list downmixes >2ch to stereo while leaving mono alone.
+    preFilter: 'aformat=channel_layouts=stereo|mono',
+    extraArgs: ['-ar', '44100', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k'],
   });
   diagLog(`[cpu] normalize-clip DONE ${clip.id} ${Date.now() - clipT0}ms`);
 
@@ -1440,6 +1450,7 @@ async function replayPhaseToSocket(socket, game, code) {
         if (clip) {
           await clipLibrary.ensureClamped(clip);
           const hostVideoAssigned = hostVideoAssignedRounds.get(code) || new Set();
+          const dubStarted = hostDubStartedRounds.get(code)?.has(game.currentRound) === true;
           if (hostVideoAssigned.has(game.currentRound)) {
             io.to(socket.id).emit('same-video-phase', {
               dubTimings: clip.dubSegments.map(d => ({
@@ -1450,6 +1461,7 @@ async function replayPhaseToSocket(socket, game, code) {
               round: game.currentRound,
               clipName: clip.name,
               packName: getClipPackName(clip),
+              dubStarted,
             });
           }
         }
@@ -3126,6 +3138,7 @@ io.on('connection', (socket) => {
       round: game.currentRound,
       clipName: clip.name,
       packName: getClipPackName(clip),
+      dubStarted: true,
     });
 
     emitDubPhaseToRoom(roomCode, game);
@@ -3137,7 +3150,10 @@ io.on('connection', (socket) => {
     setupDubPhaseTimer(roomCode, game);
   });
 
-  // New handler: Player requests same-video-phase data (for reconnect)
+  // New handler: Player requests same-video-phase data (for reconnect / resync).
+  // Authoritative "clock in": returns the current same-video state, and if the
+  // host has already started the dub phase for this round, also re-emits the
+  // dub-phase to this socket so a single request fully converges a stuck client.
   socket.on('request-same-video-phase', async ({ roomCode }) => {
     const game = games.get(roomCode);
     if (!game || !game.settings.sameVideoMode) return;
@@ -3147,6 +3163,9 @@ io.on('connection', (socket) => {
     const clip = clipLibrary.getClipById(round.assignments[0].clipId);
     if (!clip) return;
     await clipLibrary.ensureClamped(clip);
+
+    const dubStarted = hostDubStartedRounds.get(roomCode)?.has(game.currentRound) === true;
+    console.log(`[same-video] request-same-video-phase room=${roomCode} socket=${socket.id} round=${game.currentRound} dubStarted=${dubStarted}`);
 
     io.to(socket.id).emit('same-video-phase', {
       dubTimings: clip.dubSegments.map(d => ({
@@ -3159,7 +3178,22 @@ io.on('connection', (socket) => {
       round: game.currentRound,
       clipName: clip.name,
       packName: getClipPackName(clip),
+      dubStarted,
     });
+
+    // If the host already started recording for this round, re-send the
+    // dub-phase signal too (idempotent on the client). This recovers clients
+    // that missed the original dub-phase event or whose request/response raced.
+    if (dubStarted && game.state === STATES.DUB) {
+      const assignment = round.assignments.find(x => x.playerId === socket.id);
+      if (assignment && !assignment.submitted) {
+        io.to(socket.id).emit('dub-phase', {
+          timer: game.settings.recordTimer,
+          gameState: game.toPublic(),
+          waitingForHost: false,
+        });
+      }
+    }
   });
 
   socket.on('update-settings', ({ roomCode, settings }, callback) => {

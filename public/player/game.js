@@ -40,6 +40,7 @@ let lastDisconnectReason = null;
 let audienceSfxRecordingType = null;
 let audienceSfxProgress = { wtf: false, eww: false, love: false };
 let pendingSameVideoRecord = false;
+let sameVideoResyncTimer = null;
 
 /* ── Session storage ─────────────────────────────────────────
  * Player and audience sessions keep SEPARATE token keys. Sharing one key let
@@ -227,6 +228,7 @@ function cleanupPlayerState() {
   recordingLocked = false;
   recordingNaturallyEnded = false;
   pendingSameVideoRecord = false;
+  stopSameVideoResync();
   if (recordTimerInterval) { clearInterval(recordTimerInterval); recordTimerInterval = null; }
   if (voteTimerInterval) { clearInterval(voteTimerInterval); voteTimerInterval = null; }
   detachRecorder();
@@ -296,6 +298,14 @@ socket.on('connect', () => {
     // replayed events already put us back exactly where we were.
     cancelSoftReconnect();
     hideJoinOverlay();
+    // Exception: same-video DUB start is a fragile two-signal handshake. If the
+    // recovered session missed the start/clip-data events, do a read-only state
+    // resync (no token resume, no screen clobber) so the player can "clock in".
+    if (!isAudience && gameStateCache?.settings?.sameVideoMode && gameStateCache?.state === 'dub' && !isSameVideoRecordingActive()) {
+      console.log('[player] recovered during same-video dub; requesting resync');
+      requestSameVideoPhaseResync('socket-recovered');
+      ensureSameVideoResync('socket-recovered');
+    }
     return;
   }
   // Auto-resume if we have a saved session. Player and audience sessions use
@@ -518,10 +528,76 @@ socket.on('clip-assigned', (data) => {
   onClipAssigned(data);
 });
 
+function isSameVideoRecordingActive() {
+  const recordOverlay = document.getElementById('record-overlay');
+  return !!(mediaRecorder || stream || recordingLocked || (recordOverlay && recordOverlay.style.display === 'flex'));
+}
+
+function stopSameVideoResync() {
+  if (sameVideoResyncTimer) {
+    clearInterval(sameVideoResyncTimer);
+    sameVideoResyncTimer = null;
+  }
+}
+
+function canResyncSameVideoPhase() {
+  if (!currentRoom || isAudience || permanentDisconnect) return false;
+  if (!socket || !socket.connected) return false;
+  if (!gameStateCache?.settings?.sameVideoMode) return false;
+  if (isSameVideoRecordingActive() || pendingSameVideoRecord === 'starting') return false;
+  // Only resync while actually in/awaiting the same-video DUB flow. We allow a
+  // missing/stale state when pendingSameVideoRecord is set (that's the exact
+  // "missed dub-phase" case this fix targets).
+  const st = gameStateCache?.state;
+  if (st && st !== 'dub') return pendingSameVideoRecord === true;
+  return true;
+}
+
+function requestSameVideoPhaseResync(reason) {
+  if (!canResyncSameVideoPhase()) return;
+  console.log('[player] same-video resync request', { reason, round: gameStateCache?.currentRound, state: gameStateCache?.state });
+  socket.emit('request-same-video-phase', { roomCode: currentRoom });
+}
+
+// While stuck in same-video dub (waiting for host start, or waiting for clip
+// data after dub start), periodically "clock in" so missed/out-of-order signals
+// on flaky connections self-heal without a manual refresh.
+function ensureSameVideoResync(reason) {
+  if (!currentRoom || isAudience || permanentDisconnect) return;
+  if (!gameStateCache?.settings?.sameVideoMode) return;
+  if (isSameVideoRecordingActive()) { stopSameVideoResync(); return; }
+  const st = gameStateCache?.state;
+  if (st && st !== 'dub' && pendingSameVideoRecord !== true) return;
+  if (sameVideoResyncTimer) return;
+  console.log('[player] same-video resync armed', { reason, round: gameStateCache?.currentRound, state: gameStateCache?.state });
+  sameVideoResyncTimer = setInterval(() => {
+    if (!currentRoom || isAudience || permanentDisconnect) { stopSameVideoResync(); return; }
+    if (!gameStateCache?.settings?.sameVideoMode) { stopSameVideoResync(); return; }
+    if (isSameVideoRecordingActive()) { stopSameVideoResync(); return; }
+    // Once the recording UI has actually started we stop resyncing; the
+    // "starting" sentinel prevents duplicate mic prompts while the async
+    // getUserMedia / startRecordPhase is in flight.
+    if (pendingSameVideoRecord === 'starting') { stopSameVideoResync(); return; }
+    const s = gameStateCache?.state;
+    if (s && s !== 'dub' && pendingSameVideoRecord !== true) { stopSameVideoResync(); return; }
+    requestSameVideoPhaseResync('timer');
+  }, 2500);
+}
+
 // Same video mode: host plays video, players watch and then record
 socket.on('same-video-phase', (data) => {
   if (isAudience) return;
   console.log('[player] same-video-phase', data);
+  const currentRound = gameStateCache?.currentRound;
+  if (data?.round && currentRound && data.round !== currentRound) {
+    console.log('[player] ignoring stale same-video-phase', { got: data.round, currentRound });
+    return;
+  }
+  // Don't clobber an active/submitted recording with a late duplicate.
+  if (isSameVideoRecordingActive()) {
+    stopSameVideoResync();
+    return;
+  }
   stopClipPlayback();
   currentClipData = {
     totalDubMs: data.totalDubMs,
@@ -533,26 +609,27 @@ socket.on('same-video-phase', (data) => {
   };
   subtitleSegments = data.subtitleSegments || [];
 
-  // If dub-phase already told us to record but the clip data wasn't here yet,
-  // start recording now instead of dropping back to the waiting screen.
-  if (pendingSameVideoRecord) {
-    pendingSameVideoRecord = false;
+  // Authoritative convergence: if the host already started the dub phase for
+  // this round (or dub-phase already told us to record but clip data arrived
+  // late), start recording now. This recovers missed dub-phase events.
+  const shouldRecordNow = pendingSameVideoRecord === true || data?.dubStarted === true;
+  if (shouldRecordNow) {
+    console.log('[player] same-video-phase -> starting recording', { pending: pendingSameVideoRecord, dubStarted: !!data?.dubStarted });
+    pendingSameVideoRecord = 'starting';
+    stopSameVideoResync();
     beginSameVideoRecording();
     return;
   }
 
-  // Ignore late/duplicate clip-data events once recording is already underway.
-  const recordOverlay = document.getElementById('record-overlay');
-  if (mediaRecorder || stream || recordingLocked || (recordOverlay && recordOverlay.style.display === 'flex')) {
-    return;
-  }
-
-  // Show static "Watch host's screen" message
+  // Host has not started the dub phase yet; show waiting screen and keep a
+  // light resync loop so a missed "start" signal self-heals on flaky links.
   document.getElementById('watch-round').textContent = `Round ${data.round}: ${data.packName || ''}`;
   document.getElementById('watch-host-message').style.display = 'flex';
+  document.getElementById('watch-host-message').querySelector('p').textContent = 'Waiting for host to start dub phase...';
   document.getElementById('clip-video').style.display = 'none';
   document.getElementById('subtitles-overlay').style.display = 'none';
   showScreen('screen-watch');
+  ensureSameVideoResync('waiting-for-host');
 });
 
 function getNextSfxType(progress) {
@@ -832,30 +909,40 @@ socket.on('dub-phase', ({ timer, gameState, waitingForHost }) => {
     
     // Same-video mode: if waitingForHost, show "Watch host's screen" and wait
     if (waitingForHost && gameState.settings?.sameVideoMode) {
-      pendingSameVideoRecord = false;
-      document.getElementById('submission-waiting-overlay').style.display = 'none';
-      recordingLocked = false;
-      recordingNaturallyEnded = false;
-      
-      const roundNum = gameState.currentRound;
-      const packName = currentClipData?.packName || '';
-      document.getElementById('watch-round').textContent = `Round ${roundNum}: ${packName} (waiting for host...)`;
-      document.getElementById('watch-host-message').style.display = 'flex';
-      document.getElementById('watch-host-message').querySelector('p').textContent = 'Waiting for host to start dub phase...';
-      document.getElementById('clip-video').style.display = 'none';
-      document.getElementById('subtitles-overlay').style.display = 'none';
-      showScreen('screen-watch');
+      // Don't downgrade an already-started recording attempt if a stale/later
+      // waitingForHost dub-phase arrives out of order.
+      if (pendingSameVideoRecord !== 'starting' && !isSameVideoRecordingActive()) {
+        pendingSameVideoRecord = false;
+        document.getElementById('submission-waiting-overlay').style.display = 'none';
+        recordingLocked = false;
+        recordingNaturallyEnded = false;
+        
+        const roundNum = gameState.currentRound;
+        const packName = currentClipData?.packName || '';
+        document.getElementById('watch-round').textContent = `Round ${roundNum}: ${packName} (waiting for host...)`;
+        document.getElementById('watch-host-message').style.display = 'flex';
+        document.getElementById('watch-host-message').querySelector('p').textContent = 'Waiting for host to start dub phase...';
+        document.getElementById('clip-video').style.display = 'none';
+        document.getElementById('subtitles-overlay').style.display = 'none';
+        showScreen('screen-watch');
+        ensureSameVideoResync('dub-phase-waiting');
+      }
       return;
     }
     
     // Same-video mode: host started dub phase, go straight to recording interface
     if (gameState.settings?.sameVideoMode) {
+      if (isSameVideoRecordingActive() || pendingSameVideoRecord === 'starting') {
+        return;
+      }
       if (currentClipData) {
-        pendingSameVideoRecord = false;
+        console.log('[player] dub-phase -> starting same-video recording (clip data ready)');
         beginSameVideoRecording();
       } else {
         // Clip data hasn't arrived yet (race/reconnect ordering). Request it and
-        // start recording as soon as same-video-phase delivers it.
+        // start recording as soon as same-video-phase delivers it. The resync
+        // loop keeps asking until the server answers with clip data + dubStarted.
+        console.log('[player] dub-phase -> waiting for clip data before recording');
         pendingSameVideoRecord = true;
         document.getElementById('submission-waiting-overlay').style.display = 'none';
         recordingLocked = false;
@@ -866,7 +953,8 @@ socket.on('dub-phase', ({ timer, gameState, waitingForHost }) => {
         document.getElementById('clip-video').style.display = 'none';
         document.getElementById('subtitles-overlay').style.display = 'none';
         showScreen('screen-watch');
-        socket.emit('request-same-video-phase', { roomCode: currentRoom });
+        requestSameVideoPhaseResync('dub-phase-missing-clip');
+        ensureSameVideoResync('dub-phase-missing-clip');
       }
       return;
     }
@@ -2052,7 +2140,10 @@ function onDubPhase(timer) {
 }
 
 function beginSameVideoRecording() {
-  pendingSameVideoRecord = false;
+  // Clear the "waiting for clip data" flag; keep/mark as starting so the
+  // resync loop doesn't re-trigger a duplicate mic prompt while we await.
+  pendingSameVideoRecord = 'starting';
+  stopSameVideoResync();
   document.getElementById('submission-waiting-overlay').style.display = 'none';
   recordingLocked = false;
   recordingNaturallyEnded = false;
@@ -2065,7 +2156,13 @@ function beginSameVideoRecording() {
   showScreen('screen-watch');
 
   (async () => {
+    // If we got displaced (e.g. phase changed) while waiting for mic, bail.
+    if (!gameStateCache?.settings?.sameVideoMode || gameStateCache?.state !== 'dub') {
+      pendingSameVideoRecord = false;
+      return;
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      pendingSameVideoRecord = false;
       document.getElementById('record-overlay').style.display = 'flex';
       document.getElementById('record-status').innerHTML = isFirefoxAndroid
         ? 'Firefox is blocking microphone access.<br><br>' + escapeHtml(getFirefoxMicHelp()).replace(/\n/g, '<br>')
@@ -2077,6 +2174,7 @@ function beginSameVideoRecording() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
+      pendingSameVideoRecord = false;
       console.warn('[player] getUserMedia failed', e);
       document.getElementById('record-overlay').style.display = 'flex';
       const hint = isFirefoxAndroid
@@ -2087,6 +2185,7 @@ function beginSameVideoRecording() {
       document.getElementById('record-level-meter').style.display = 'none';
       return;
     }
+    pendingSameVideoRecord = false;
     startRecordPhase();
   })();
 }
