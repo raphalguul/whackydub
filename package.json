@@ -1,7 +1,7 @@
 {
   "name": "whacky-dub",
   "productName": "WhackyDub",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "author": "Raph al Guul",
   "license": "LicenseRef-Whacky-NonCommercial-1.0",
   "private": true,

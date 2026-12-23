@@ -3895,6 +3895,10 @@ io.on('connection', (socket) => {
     const game = games.get(roomCode);
     if (!game || game.hostId !== socket.id) return;
     if (!PAUSABLE_STATES.has(game.state)) return;
+    // Silent pause belongs exclusively to the voting-phase Replay Clips flow:
+    // it freezes the timer without a pause overlay so the host can re-watch dubs.
+    // Allowing it during DUB would silently freeze the recording clock.
+    if (silent && game.state !== STATES.VOTING) return;
 
     clearGameTimers(roomCode);
     game._paused = true;

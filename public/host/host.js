@@ -632,7 +632,6 @@ let voteTimerInterval = null;
     transitionTo(() => {
       renderGamePlayers(gameState);
       showGameControls('voting');
-      document.getElementById('replay-clips-btn').style.display = 'inline-block';
       showScreen('screen-game');
       playHostMusic('voting');
     }, { backstop: shutdownAllAudio });
@@ -3159,6 +3158,10 @@ function showGameControls(phase) {
   const showEnd = ['dub', 'playback-ready', 'voting'].includes(phase);
   document.getElementById('end-game-btn').style.display = showEnd ? 'inline-block' : 'none';
   document.getElementById('end-voting-btn').style.display = phase === 'voting' ? 'inline-block' : 'none';
+  // Replay Clips only has real dubs to play during VOTING; leaving it visible
+  // into the next round's DUB phase played the raw, undubbed clip and emitted a
+  // silent pause that froze the recording timer.
+  document.getElementById('replay-clips-btn').style.display = phase === 'voting' ? 'inline-block' : 'none';
   const showPause = ['dub', 'playback-ready', 'voting', 'watch'].includes(phase);
   document.getElementById('pause-game-btn').style.display = showPause ? 'inline-block' : 'none';
 }
@@ -3979,6 +3982,7 @@ function showPlaybackVotingStatus() {
 
 // Replay Clips button (on screen-game, visible during voting)
 document.getElementById('replay-clips-btn').addEventListener('click', () => {
+  if (gameStateCache?.state !== 'voting' || isVotingPlayback) return;
   shutdownAllAudio();
   isVotingPlayback = true;
   socket.emit('pause-game', { roomCode, silent: true });
