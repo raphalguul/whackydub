@@ -55,6 +55,10 @@ const config = {
   DEFAULT_VIDEO_REPLAY_COUNT: 2,
 
   WORKSHOP_CACHE_FILE: path.join(__dirname, 'workshop-names.json'),
+  // Read-only baseline catalog shipped with the app. resolveForElectron() redirects
+  // WORKSHOP_CACHE_FILE to a writable userData copy but leaves this pointing at the
+  // bundled file so fresh installs can be seeded with the full catalog.
+  WORKSHOP_CACHE_BUNDLED_FILE: path.join(__dirname, 'workshop-names.json'),
 
   CLIP_HISTORY_FILE: path.join(__dirname, 'clip-play-history.json'),
 };

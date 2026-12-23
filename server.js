@@ -629,20 +629,71 @@ function setWorkshopEntry(id, name, creator) {
 }
 
 function loadWorkshopCache() {
-  try {
-    const data = fs.readFileSync(WORKSHOP_CACHE_FILE, 'utf-8');
-    const parsed = JSON.parse(data);
-    for (const [k, v] of Object.entries(parsed)) {
-      if (k === '_lastFetch') continue;
-      if (typeof v === 'string') {
-        workshopNameCache.set(k, { name: v, creator: null });
-      } else {
-        workshopNameCache.set(k, v);
+  const readCacheFile = (file) => {
+    try {
+      const data = fs.readFileSync(file, 'utf-8');
+      const parsed = JSON.parse(data);
+      const out = new Map();
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k === '_lastFetch') continue;
+        if (typeof v === 'string') out.set(k, { name: v, creator: null });
+        else if (v && typeof v === 'object') out.set(k, v);
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  };
+
+  const bundledPath = config.WORKSHOP_CACHE_BUNDLED_FILE || config.WORKSHOP_CACHE_FILE;
+  const userPath = config.WORKSHOP_CACHE_FILE;
+  const samePath = bundledPath === userPath;
+
+  const bundled = readCacheFile(bundledPath);
+  const user = samePath ? null : readCacheFile(userPath);
+
+  // Baseline first (bundled catalog), then overlay the writable user cache.
+  if (bundled) {
+    for (const [k, v] of bundled) workshopNameCache.set(k, v);
+  }
+  if (user) {
+    for (const [k, v] of user) {
+      const base = workshopNameCache.get(k);
+      if (!base) { workshopNameCache.set(k, v); continue; }
+      const baseReal = base.name && base.name !== k;
+      const userReal = v && v.name && v.name !== k;
+      // Prefer a real name over a numeric-id placeholder (self-heals failed scrapes
+      // when a refreshed bundled catalog ships the real name).
+      if (baseReal && !userReal) {
+        if (!base.creator && v.creator) base.creator = v.creator;
+        continue;
+      }
+      if (v && !v.creator && base.creator) v.creator = base.creator;
+      workshopNameCache.set(k, v);
+    }
+  }
+
+  const bundledCount = bundled ? bundled.size : 0;
+  const userCount = user ? user.size : 0;
+  if (workshopNameCache.size === 0) {
+    console.log('No workshop name cache found, starting fresh');
+  } else if (user) {
+    console.log(`Loaded ${workshopNameCache.size} workshop names (${userCount} cached, ${bundledCount} bundled baseline)`);
+  } else {
+    console.log(`Loaded ${workshopNameCache.size} workshop names from ${samePath ? 'cache' : 'bundled baseline'}`);
+  }
+
+  // Seed the writable userData copy when it's missing/corrupt so a fresh install
+  // (or a bad file) gets the full catalog on disk. Also pick up newly-bundled IDs
+  // on update. Never write back into the bundled file itself.
+  if (workshopNameCache.size > 0 && !samePath) {
+    let needsSeed = !user;
+    if (!needsSeed) {
+      for (const k of workshopNameCache.keys()) {
+        if (!user.has(k)) { needsSeed = true; break; }
       }
     }
-    console.log(`Loaded ${workshopNameCache.size} workshop names from cache`);
-  } catch {
-    console.log('No workshop name cache found, starting fresh');
+    if (needsSeed) saveWorkshopCache();
   }
 }
 

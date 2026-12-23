@@ -18,6 +18,109 @@
 ;   - Uninstall: the app's own files are deleted but the four persistent
 ;       folders are left in place on update (--updated). On a deliberate
 ;       uninstall the user is asked whether to keep or delete them.
+;
+; Fresh-install default location (mirrors Whacky Hub):
+;   - keep an existing WhackyDub InstallLocation or an explicit /D= override
+;   - else, if Whacky Hub is installed inside a folder named "WhackySuite",
+;     install side-by-side in that same WhackySuite folder
+;   - else default to C:\Games\WhackySuite\WhackyDub (creating WhackySuite)
+
+!ifndef WHACKYDUB_INSTALL_DIR
+  !define WHACKYDUB_INSTALL_DIR "C:\Games\WhackySuite\WhackyDub"
+!endif
+
+; Whacky Hub's install-registry key (win.whacky.hub, used to detect a shared
+; WhackySuite parent on this machine). Read-only; never written.
+!ifndef WHACKYHUB_REGISTRY_KEY
+  !define WHACKYHUB_REGISTRY_KEY "Software\65f38fd0-1f3b-5caf-8cc4-b5ac9e2e1fbe"
+!endif
+
+!macro customInit
+  ; Keep an existing installation path (or an explicit /D= override).
+  ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${If} $0 == ""
+    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${EndIf}
+  ${If} $0 != ""
+    Goto wd_init_done
+  ${EndIf}
+
+  !insertmacro GetDParameter $1
+  ${If} $1 != ""
+    Goto wd_init_done
+  ${EndIf}
+
+  ; Default: install next to Whacky Hub when Hub lives inside a WhackySuite folder.
+  StrCpy $INSTDIR "${WHACKYDUB_INSTALL_DIR}"
+
+  ReadRegStr $2 HKLM "${WHACKYHUB_REGISTRY_KEY}" InstallLocation
+  ${If} $2 == ""
+    ReadRegStr $2 HKCU "${WHACKYHUB_REGISTRY_KEY}" InstallLocation
+  ${EndIf}
+  ${If} $2 == ""
+    Goto wd_init_done
+  ${EndIf}
+
+  ${StdUtils.GetParentPath} $3 $2
+  ${StdUtils.GetFileNamePart} $4 $3
+  ${If} $4 == "WhackySuite"
+    StrCpy $INSTDIR "$3\${APP_FILENAME}"
+  ${EndIf}
+
+  wd_init_done:
+!macroend
+
+; The uninstaller build never inserts customPageAfterChangeDir. Defining the
+; function there would leave it unreferenced, and electron-builder treats the
+; resulting NSIS warning 6010 as an error.
+!ifndef BUILD_UNINSTALLER
+Function whackyDubInstFilesPre
+  ; Remember the folder chosen in the directory page.
+  StrCpy $5 $INSTDIR
+
+  ; Keep electron-builder's own pre-function referenced and preserve its
+  ; normal behavior of appending the app folder when needed.
+  !ifdef allowToChangeInstallationDirectory
+    Call instFilesPre
+  !endif
+
+  ; Trim trailing backslashes from the originally chosen path, leaving drive
+  ; roots intact.
+  StrLen $1 $5
+wd_trim_loop:
+  IntCmp $1 4 wd_trim_done wd_trim_done wd_trim_check
+wd_trim_check:
+  StrCpy $0 $5 1 -1
+  StrCmp $0 "\" wd_trim_strip wd_trim_done
+wd_trim_strip:
+  StrCpy $5 $5 -1
+  IntOp $1 $1 - 1
+  Goto wd_trim_loop
+wd_trim_done:
+
+  ; The chosen folder is already a dedicated WhackyDub folder: install there
+  ; instead of the nested path electron-builder appended.
+  StrCpy $0 $5 10 -10
+  StrCmp $0 "\WhackyDub" wd_keep_dir
+  StrCpy $0 $5 11 -11
+  StrCmp $0 "\Whacky Dub" wd_keep_dir
+  Return
+
+wd_keep_dir:
+  StrCpy $INSTDIR $5
+  Return
+FunctionEnd
+
+!macro customPageAfterChangeDir
+  ; electron-builder defines this for its own instFilesPre hook. Replace it
+  ; rather than redefining it (which NSIS treats as an error), and call the
+  ; original function from ours so it stays referenced.
+  !ifdef MUI_PAGE_CUSTOMFUNCTION_PRE
+    !undef MUI_PAGE_CUSTOMFUNCTION_PRE
+  !endif
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE whackyDubInstFilesPre
+!macroend
+!endif
 
 ; $R8 = "1" to overwrite modified shipped files, "0" to keep modified (only add missing).
 
