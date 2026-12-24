@@ -290,6 +290,9 @@
       <label>Enable Transcription</label>
       <label class="toggle"><input id="set-transcribe" type="checkbox" checked><span class="slider"></span></label>
     </div>
+    <div id="model-missing-hint" class="hint hint-warn" style="display:none; margin-top:-4px; margin-bottom:4px;">
+      <span id="model-missing-text">No whisper models installed. </span><a href="#" id="model-setup-link" style="color:#4a6fa5">Open Setup Wizard</a>
+    </div>
     <div class="setting-row">
       <label>Model</label>
       <select id="set-transcribe-model">
@@ -300,15 +303,12 @@
         <option value="large" selected>Large</option>
       </select>
     </div>
-    <div id="model-missing-hint" class="hint hint-warn" style="display:none; margin-top:-4px; margin-bottom:4px;">
-      No whisper models installed. <a href="#" id="model-setup-link" style="color:#4a6fa5">Open Setup Wizard</a>
-    </div>
     <div class="setting-row toggle-row">
       <label>CUDA Acceleration</label>
       <label class="toggle"><input id="set-transcribe-cuda" type="checkbox"><span class="slider"></span></label>
     </div>
-    <div id="cuda-warning" class="hint" style="display:none; margin-top:4px; margin-bottom:4px;">
-      CUDA files not found. <a href="#" id="cuda-setup-link" style="color:#4a6fa5">Open Setup Wizard</a>
+    <div id="cuda-locked-hint" class="hint hint-warn" style="display:none; margin-top:4px; margin-bottom:4px;">
+      CUDA is required because Whisper CPU is not installed.
     </div>
     <div class="settings-divider">Video Compression</div>
     <div class="setting-row toggle-row">

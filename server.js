@@ -571,6 +571,7 @@ setTimeout(() => {
 // Video compressor
 const videoCompressor = new VideoCompressor({
   cacheDir: config.COMPRESSION_CACHE_DIR,
+  ffmpegPath: config.FFMPEG_PATH,
   maxConcurrent: config.COMPRESSION_MAX_CONCURRENT,
   defaultPreset: config.COMPRESSION_PRESET,
   retryPreset: config.COMPRESSION_RETRY_PRESET,

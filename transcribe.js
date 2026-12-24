@@ -11,7 +11,7 @@ let gpuProbeResult = null;
 
 function isAudioSilent(audioPath) {
   try {
-    const result = spawnSync('ffmpeg', [
+    const result = spawnSync(config.FFMPEG_PATH, [
       '-i', audioPath,
       '-af', 'volumedetect',
       '-f', 'null', '-'
@@ -234,7 +234,7 @@ async function runWhisper({ audioPath, modelName, useCuda }) {
       tempWav = audioPath + '.wav';
       try {
         await new Promise((resolve, reject) => {
-          execFile('ffmpeg', [
+          execFile(config.FFMPEG_PATH, [
             '-i', audioPath,
             '-acodec', 'pcm_s16le',
             '-ar', '16000',

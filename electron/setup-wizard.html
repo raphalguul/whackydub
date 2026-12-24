@@ -226,7 +226,7 @@ const collected = {
   whisperCpuDir: '',
   whisperCudaDir: '',
   whisperModelsDir: '',
-  transcribeEnabled: true,
+  transcribeEnabled: false,
   transcribeUseCuda: false,
 };
 
@@ -274,12 +274,19 @@ function skipSetup() {
   window.electronAPI?.notifySetupSkip();
 }
 
-function finishSetup() {
-  // Determine transcription settings based on what was configured
-  const hasWhisper = !!(collected.whisperCpuDir || collected.whisperCudaDir);
+async function finishSetup() {
+  // Determine transcription settings from *validated* folders: an incomplete
+  // CUDA folder is not a usable backend, and CUDA is preferred when installed.
+  const cpuFound = collected.whisperCpuDir
+    ? !!(await window.electronAPI?.validateWhisperCpuFolder(collected.whisperCpuDir))
+    : false;
+  const cudaResult = collected.whisperCudaDir
+    ? await window.electronAPI?.validateWhisperCudaFolder(collected.whisperCudaDir)
+    : null;
+  const cudaFound = !!(cudaResult && cudaResult.valid);
   const hasModels = !!collected.whisperModelsDir;
-  collected.transcribeEnabled = hasWhisper && hasModels;
-  collected.transcribeUseCuda = !!collected.whisperCudaDir;
+  collected.transcribeEnabled = (cpuFound || cudaFound) && hasModels;
+  collected.transcribeUseCuda = cudaFound;
 
   window.electronAPI?.saveSettings(collected);
   window.electronAPI?.saveSettings({ setupComplete: true });
@@ -467,7 +474,7 @@ async function checkWhisperCpu() {
     }
   }
 
-  statusEl.textContent = 'Whisper CPU not found (optional — transcription will be off)';
+  statusEl.textContent = 'Whisper CPU not found (optional if Whisper CUDA is installed)';
   statusEl.className = 'status info';
   actionsEl.style.display = 'flex';
 }

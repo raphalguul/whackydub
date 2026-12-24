@@ -22,6 +22,7 @@ function getStartServer() {
 }
 const config = require('../config');
 const binaryManager = require('./binary-manager');
+const { reconcileTranscribeSettings } = require('./transcribe-capability');
 // electron-updater is only needed once the app is ready and busy with an
 // update check, so load it lazily like the server module above.
 let _autoUpdater = null;
@@ -34,6 +35,18 @@ let mainWindow = null;
 let mainWindowReady = false;
 let serverStartPromise = null;
 let serverStartProgress = null;
+// Shared with boot's ensureBinaries() so the setup wizard sees the same live
+// detection (PATH / userData binaries) that the server will actually use.
+let binariesDetectionPromise = null;
+
+async function resolveLiveFfmpeg(settings) {
+  if (settings.ffmpegPath) {
+    const validation = await binaryManager.validateFfmpeg(settings.ffmpegPath);
+    if (validation.valid) return settings.ffmpegPath;
+  }
+  const detected = await (binariesDetectionPromise || binaryManager.ensureBinaries(app.getPath('userData'), settings));
+  return detected.ffmpegPath || null;
+}
 
 function sendLoadingProgress(progress) {
   serverStartProgress = progress;
@@ -412,10 +425,10 @@ function registerIpcHandlers() {
     if (wasActive && !gameActive) flushDeferredUpdateAction();
   });
 
-  ipcMain.handle('get-binary-status', () => {
+  ipcMain.handle('get-binary-status', async () => {
     const settings = loadSettings();
     return {
-      ffmpegPath: settings.ffmpegPath || null,
+      ffmpegPath: await resolveLiveFfmpeg(settings),
       whisperCpuDir: settings.whisperCpuDir || null,
       whisperCudaDir: settings.whisperCudaDir || null,
       whisperModelsDir: settings.whisperModelsDir || null,
@@ -501,6 +514,20 @@ function registerIpcHandlers() {
     if (!result) return { available: false, reason: 'CUDA directory not found or invalid' };
     if (!result.valid) return { available: false, reason: `Missing DLLs: ${result.cudaCheck.missing.join(', ')}` };
     return { available: true };
+  });
+
+  // The dashboard asks the main process which Whisper backends are actually
+  // usable and which transcription flags follow from them, so the UI cannot
+  // drift onto a CPU path when only CUDA is installed.
+  ipcMain.handle('get-transcribe-capability', () => {
+    const settings = loadSettings();
+    const { capability, patch, changed } = reconcileTranscribeSettings(settings, {
+      cpuDir: config.WHISPER_CPU_DIR || settings.whisperCpuDir,
+      cudaDir: config.WHISPER_CUDA_DIR || settings.whisperCudaDir,
+      modelsDir: config.WHISPER_MODELS_DIR || settings.whisperModelsDir,
+    });
+    if (changed) updateSettings(patch);
+    return capability;
   });
 
   ipcMain.handle('detect-steam-workshop-path', () => detectSteamWorkshopPath());
@@ -824,9 +851,10 @@ app.whenReady().then(async () => {
   const needWorkshop = !settings.workshopPath;
   const needWtd = !settings.wtdInstallPath;
 
+  binariesDetectionPromise = binaryManager.ensureBinaries(userData, settings);
   const [wizardSettings, binaries, detection] = await Promise.all([
     firstRun ? showSetupWizard() : Promise.resolve({}),
-    binaryManager.ensureBinaries(userData, settings),
+    binariesDetectionPromise,
     (needWorkshop || needWtd) ? autoDetectPaths() : Promise.resolve({}),
   ]);
   if (!mainWindow) { app.quit(); return; }
@@ -905,6 +933,19 @@ app.whenReady().then(async () => {
     });
     app.quit();
     return;
+  }
+
+  // Keep transcription flags aligned with the installed whisper binaries.
+  // A CUDA-only install with transcribeUseCuda:false would silently fail on
+  // the CPU path; no package (or no models) means transcription must be off.
+  const transcribeCheck = reconcileTranscribeSettings(settings, {
+    cpuDir: config.WHISPER_CPU_DIR,
+    cudaDir: config.WHISPER_CUDA_DIR,
+    modelsDir: config.WHISPER_MODELS_DIR,
+  });
+  if (transcribeCheck.changed) {
+    Object.assign(settings, transcribeCheck.patch);
+    saveSettings(settings);
   }
 
   // Start the server, feeding live progress to the splash screen. Errors are

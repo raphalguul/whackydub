@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   scanFolderForBinary: (rootFolder, expectedNames, maxDepth) =>
     ipcRenderer.invoke('scan-folder-for-binary', rootFolder, expectedNames, maxDepth),
   checkCudaAvailable: () => ipcRenderer.invoke('check-cuda-available'),
+  getTranscribeCapability: () => ipcRenderer.invoke('get-transcribe-capability'),
 
   // Steam path detection
   detectSteamWorkshopPath: () => ipcRenderer.invoke('detect-steam-workshop-path'),

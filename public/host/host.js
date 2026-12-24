@@ -1543,6 +1543,13 @@ function saveSettings() {
     audioTargetLufs: s.audioTargetLufs,
     publicHostName: s.publicHostName,
   }));
+  // settings.json (main process) is authoritative for installed Whisper
+  // capabilities; keeping these two flags in sync preserves a manual CUDA-off
+  // choice across restarts while letting boot reconciliation fix stale values.
+  window.electronAPI?.saveSettings?.({
+    transcribeEnabled: s.transcribeEnabled,
+    transcribeUseCuda: s.transcribeUseCuda,
+  })?.catch?.(() => {});
 }
 
 function loadSettings() {
@@ -2590,15 +2597,12 @@ document.getElementById('set-live')?.addEventListener('change', emitSettings);
 document.getElementById('set-pref-length')?.addEventListener('change', emitSettings);
 document.getElementById('set-transcribe')?.addEventListener('change', emitSettings);
 document.getElementById('set-transcribe-model')?.addEventListener('change', emitSettings);
-document.getElementById('set-transcribe-cuda')?.addEventListener('change', (e) => {
+document.getElementById('set-transcribe-cuda')?.addEventListener('change', () => {
   emitSettings();
-  // Validate CUDA availability when toggling ON
-  if (e.target.checked) {
-    validateCudaAvailability();
-  } else {
-    const warningEl = document.getElementById('cuda-warning');
-    if (warningEl) warningEl.style.display = 'none';
-  }
+  syncTranscribeCapability();
+});
+document.getElementById('set-transcribe')?.addEventListener('change', () => {
+  syncTranscribeCapability();
 });
 document.getElementById('set-compress-enabled')?.addEventListener('change', emitSettings);
 document.getElementById('set-compress-preset')?.addEventListener('change', emitSettings);
@@ -2651,11 +2655,13 @@ document.getElementById('set-audience-sfx')?.addEventListener('change', emitSett
 document.getElementById('more-settings-btn')?.addEventListener('click', () => {
   syncInGameMenu();
   loadAvailableModels();
+  syncTranscribeCapability();
   document.getElementById('more-settings-overlay').style.display = 'flex';
 });
 document.getElementById('top-options-btn')?.addEventListener('click', () => {
   syncInGameMenu();
   loadAvailableModels();
+  syncTranscribeCapability();
   document.getElementById('more-settings-overlay').style.display = 'flex';
 });
 document.getElementById('more-settings-close')?.addEventListener('click', () => {
@@ -2672,7 +2678,7 @@ function syncInGameMenu() {
   document.getElementById('more-settings-overlay')?.classList.toggle('in-game', inGame);
 }
 
-document.getElementById('restore-defaults-btn')?.addEventListener('click', () => {
+document.getElementById('restore-defaults-btn')?.addEventListener('click', async () => {
   const inGame = document.getElementById('more-settings-overlay')?.classList.contains('in-game');
   const DEFAULTS = {
     'set-rounds': { value: 6 },
@@ -2717,58 +2723,65 @@ document.getElementById('restore-defaults-btn')?.addEventListener('click', () =>
   if (availableModels) setAvailableModels(availableModels);
   saveSettings();
   emitSettings();
+  // Re-apply installed-binary gating; on a CUDA-only install Restore Defaults
+  // must not leave the CUDA toggle off and strand transcription on the CPU path.
+  await syncTranscribeCapability();
 });
 
-// ── CUDA Availability Check ──────────────────────────────────
+// ── Installed Whisper capability ──────────────────────────────
 
-async function validateCudaAvailability() {
-  const warningEl = document.getElementById('cuda-warning');
-  if (!warningEl) return;
+// The main process validates the CPU/CUDA folders and models and derives the
+// only usable transcription settings. This mirror applies them to the controls
+// so the dashboard can never enable a missing backend or disable CUDA when
+// there is no CPU fallback.
+let transcribeCapability = null;
+let syncTranscribePromise = null;
 
-  // Only check in Electron (has electronAPI)
-  if (typeof window.electronAPI === 'undefined') return;
+function syncTranscribeCapability() {
+  if (!window.electronAPI?.getTranscribeCapability) return Promise.resolve(null);
+  if (syncTranscribePromise) return syncTranscribePromise.then(() => syncTranscribeCapability());
+  syncTranscribePromise = (async () => {
+    try {
+      const cap = await window.electronAPI.getTranscribeCapability();
+      transcribeCapability = cap;
+      setAvailableModels(cap.availableModels);
 
-  try {
-    const result = await window.electronAPI.checkCudaAvailable();
-    if (!result.available) {
-      warningEl.style.display = 'block';
-      warningEl.textContent = 'CUDA files not found. ';
-      const link = document.createElement('a');
-      link.href = '#';
-      link.id = 'cuda-setup-link';
-      link.style.color = '#4a6fa5';
-      link.textContent = 'Open Setup Wizard';
-      link.addEventListener('click', async (e) => {
-        e.preventDefault();
-        await window.electronAPI.rerunSetupWizard();
-      });
-      warningEl.appendChild(link);
-    } else {
-      warningEl.style.display = 'none';
-    }
-  } catch {
-    // Silently ignore — no IPC available
-  }
-}
+      const transcribeToggle = document.getElementById('set-transcribe');
+      const cudaToggle = document.getElementById('set-transcribe-cuda');
+      const hint = document.getElementById('model-missing-hint');
+      const hintText = document.getElementById('model-missing-text');
+      const cudaLockedHint = document.getElementById('cuda-locked-hint');
 
-// Check CUDA on page load if toggle is ON
-(function initCudaCheck() {
-  const cudaToggle = document.getElementById('set-transcribe-cuda');
-  if (cudaToggle && cudaToggle.checked) {
-    validateCudaAvailability();
-  }
-
-  // Wire the setup link in the static HTML (fallback)
-  const setupLink = document.getElementById('cuda-setup-link');
-  if (setupLink) {
-    setupLink.addEventListener('click', async (e) => {
-      e.preventDefault();
-      if (typeof window.electronAPI !== 'undefined') {
-        await window.electronAPI.rerunSetupWizard();
+      if (transcribeToggle) {
+        transcribeToggle.disabled = !cap.canTranscribe;
+        transcribeToggle.checked = cap.enabled;
       }
-    });
-  }
-})();
+      if (cudaToggle) {
+        // CUDA can only be switched off when a CPU fallback is installed, and
+        // can never be switched on when no CUDA folder is installed.
+        cudaToggle.disabled = !cap.cudaInstalled || !cap.cpuInstalled;
+        cudaToggle.checked = cap.useCuda;
+      }
+      if (hint && hintText) {
+        if (!cap.hasBinary) hintText.textContent = 'No Whisper CPU or CUDA installed. ';
+        else if (!cap.modelsInstalled) hintText.textContent = 'No whisper models installed. ';
+        hint.style.display = cap.canTranscribe ? 'none' : 'block';
+      }
+      if (cudaLockedHint) {
+        cudaLockedHint.style.display = (cap.cudaInstalled && !cap.cpuInstalled) ? 'block' : 'none';
+      }
+
+      emitSettings();
+      return cap;
+    } catch (err) {
+      console.warn('[settings] Could not check Whisper capability:', err);
+      return null;
+    } finally {
+      syncTranscribePromise = null;
+    }
+  })();
+  return syncTranscribePromise;
+}
 
 let emitSettingsTimer;
 function emitSettings() {
@@ -2796,6 +2809,7 @@ function setAvailableModels(models) {
   if (!sel) return;
   const toggle = document.getElementById('set-transcribe');
   const hint = document.getElementById('model-missing-hint');
+  const hintText = document.getElementById('model-missing-text');
 
   for (const opt of sel.options) {
     const base = opt.dataset.baseLabel ?? opt.textContent;
@@ -2809,14 +2823,21 @@ function setAvailableModels(models) {
     // Nothing to transcribe with: say so instead of letting every dub fail silently.
     sel.disabled = true;
     if (toggle) { toggle.checked = false; toggle.disabled = true; }
-    if (hint) hint.style.display = 'block';
+    if (hint) {
+      if (hintText) hintText.textContent = 'No whisper models installed. ';
+      hint.style.display = 'block';
+    }
     emitSettings();
     return;
   }
 
   sel.disabled = false;
-  if (toggle) toggle.disabled = false;
-  if (hint) hint.style.display = 'none';
+  // When the main process reports installed binaries, syncTranscribeCapability
+  // owns the transcription toggles and hint (a model alone is not enough).
+  if (!transcribeCapability) {
+    if (toggle) toggle.disabled = false;
+    if (hint) hint.style.display = 'none';
+  }
 
   if (!availableModels.includes(sel.value)) {
     const was = sel.value;
@@ -2835,6 +2856,7 @@ async function loadAvailableModels() {
   } catch {
     // Keep the static option list (no server = nothing to transcribe with anyway).
   }
+  await syncTranscribeCapability();
 }
 
 document.getElementById('model-setup-link')?.addEventListener('click', async (e) => {

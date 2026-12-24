@@ -157,27 +157,15 @@ function findFfmpeg(userDataPath) {
     } catch {}
   }
 
+  // WinGet's Gyan.FFmpeg package (which puts its folder on PATH) is covered by
+  // the PATH loop above; no special-case glob is needed here.
   const commonPaths = [
     'C:\\ffmpeg\\bin\\ffmpeg.exe',
     'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_*\\ffmpeg.exe'),
   ];
   for (const p of commonPaths) {
     try {
-      if (p.includes('*')) {
-        const parts = p.split('*');
-        const baseDir = parts[0];
-        const suffix = parts[1] || '';
-        if (fs.existsSync(baseDir)) {
-          const matches = fs.readdirSync(baseDir).filter(f => f.startsWith(path.basename(baseDir)));
-          for (const m of matches) {
-            const full = path.join(path.dirname(baseDir), m, suffix);
-            if (fs.existsSync(full)) return full;
-          }
-        }
-      } else {
-        if (fs.existsSync(p)) return p;
-      }
+      if (fs.existsSync(p)) return p;
     } catch {}
   }
 
@@ -497,6 +485,13 @@ async function downloadFfmpeg(userDataPath, onProgress) {
 
   const finalPath = path.join(binariesDir, 'ffmpeg.exe');
   fs.copyFileSync(ffmpegExe, finalPath);
+
+  // Keep ffprobe alongside ffmpeg so VideoCompressor/ClipLibrary derive their
+  // probe from the downloaded copy instead of falling back to PATH.
+  const ffprobeExe = path.join(path.dirname(ffmpegExe), 'ffprobe.exe');
+  if (fs.existsSync(ffprobeExe)) {
+    fs.copyFileSync(ffprobeExe, path.join(binariesDir, 'ffprobe.exe'));
+  }
 
   try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
   try { fs.unlinkSync(zipPath); } catch {}
@@ -954,11 +949,19 @@ async function ensureBinaries(userDataPath, settings = {}) {
   const binariesDir = path.join(userDataPath, 'binaries');
   if (!fs.existsSync(binariesDir)) fs.mkdirSync(binariesDir, { recursive: true });
 
-  // Find ffmpeg
-  let ffmpegPath = findFfmpeg(userDataPath);
+  // Prefer the wizard-configured copy over anything on PATH, so a downloaded
+  // or browsed ffmpeg is honored even when a different ffmpeg is on PATH.
+  let ffmpegPath = settings.ffmpegPath || null;
   if (ffmpegPath) {
     const validation = await validateFfmpeg(ffmpegPath);
     if (!validation.valid) ffmpegPath = null;
+  }
+  if (!ffmpegPath) {
+    ffmpegPath = findFfmpeg(userDataPath);
+    if (ffmpegPath) {
+      const validation = await validateFfmpeg(ffmpegPath);
+      if (!validation.valid) ffmpegPath = null;
+    }
   }
 
   // Find CPU whisper
