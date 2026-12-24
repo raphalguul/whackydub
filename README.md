@@ -58,6 +58,10 @@ After launching the app, click on Run Setup Wizard
 
 The installed app checks GitHub Releases on startup. When a new version is found you can update now, skip that exact version until a newer one appears, or wait until next launch. You can also check manually before starting a game by clicking **Check For Updates** on the host dashboard. Updates require the app to restart; if you choose to wait, a downloaded update installs the next time you quit.
 
+## Known Bugs
+
+- In Same Video Mode, flaky connections can cause the recording phase not to automatically start on the player devices. If that's the case, refreshing the player client after recording phase has started on host usually fixes it.
+
 ## Credits
 
 Thanks go to Abyss, Dib, Duke, Kimbo, Lazytown, Lox and many more who have helped me test this software in real-life scenarios. If you want to play WhackySuite games and maybe even want a sneak peek at new versions, join us on the [SJB discord](https://discord.com/channels/@me/1441607512024420556/1530236730920407070).
