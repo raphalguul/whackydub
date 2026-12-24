@@ -26,8 +26,7 @@ If you're launching from source (e.g. if you're not on Windows), you can either 
 npm run electron:dev
 ```
 
-To run from source you will need **Node.js 22 or newer with npm** (the release build uses Node 24)
-The installer target and the automatic binary downloads are **Windows only**. The server itself is cross-platform, so on macOS/Linux you can still launch from code as long as you bring your own ffmpeg (and your own whisper.cpp build if you want transcription).
+To run from source you will need **Node.js 22 or newer with npm** (the release build uses Node 24). The installer target and the automatic binary downloads are **Windows only**. The server itself is cross-platform, so on macOS/Linux you can still launch from code as long as you bring your own ffmpeg (and your own whisper.cpp build if you want transcription).
 
 ## First Time Setup
 
