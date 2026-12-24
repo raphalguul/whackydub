@@ -15,6 +15,10 @@ No. But it helps.
 
 No. But it helps.
 
+## I have downloaded some files and the Setup Wizard froze
+
+Not really a question, but: CPU/CUDA binaries for whisper transcription have to be extracted after download. During this time the wizard will become unresponsive. Since the CUDA files are quite large, this may take a while.
+
 ## How many people can play?
 
 There are 10 player slots. Note that rounds become longer with a higher player count. You might want to reduce the number of rounds if the number of player rises.
