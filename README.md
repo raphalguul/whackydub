@@ -81,7 +81,7 @@ https://creativecommons.org/licenses/by/4.0/
 
 This project is largely based on clanker code. I am not an experienced programmer, just a guy who wanted this kind of software and got AI to make it. There are also music placeholders that are clanker-generated. These are just for demonstration purposes, I suggest you replace them with real music. Apart from the code and the audio, there may also be some AI visuals included. These are intended as placeholders until I get around to draw something for real. If you object to the use of clanker assistance I suggest you do not download this software.
 
-The use of AI is also the main reason why the Whacky project is free for anyone to use as long as that use it not being monetized (see below).
+The use of AI is also the main reason why the Whacky project is free for anyone to use as long as that use is not being monetized (see below).
 
 ## License
 
